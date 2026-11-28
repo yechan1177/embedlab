@@ -40,6 +40,15 @@ export function runBoard({connections, stimulus}, compiledDecision, profile=H743
     return [port,pad ? pad.net===target.net ? required : pad.id : null];
   }));
   const {connection, input, decision, events} = simulateHardware({wires: resolved, stimulus});
+  // The detector uses signal roles. Record the actual board's nets for people reading the trace.
+  const pinsForRole=Object.fromEntries(Object.entries(profile.bindings).map(([role,id])=>[role,profile.pins[id].net]));
+  const wiring=Object.fromEntries(Object.entries(connection.ports).map(([port,wire])=>[
+    port,{...wire,expected:pinsForRole[SIGNAL_ROLES[EXPECTED_WIRES[port]]],actual:profile.pins[connections[port]]?.net??null},
+  ]));
+  const trace=profile===H743_PROFILE ? events : events.map(event=>({
+    ...event,
+    link:event.link.replace(/PA3|PD6|USART2|I²C1/g,token=>({PA3:pinsForRole.adc,PD6:pinsForRole.uartRx,USART2:'UART','I²C1':'I²C'})[token]),
+  }));
   const fresh = isVisionFresh(input.cameraOk, input.visionAgeMs);
   const actual = STATES[compiledDecision(
     input.distanceCm, input.soundIndex, input.temperatureC,
@@ -48,9 +57,9 @@ export function runBoard({connections, stimulus}, compiledDecision, profile=H743
   if (!actual) throw new Error('펌웨어 판단 코드에서 정의되지 않은 상태를 반환했습니다.');
   return {
     board: profile.name, engine: 'decision.h → WebAssembly', connections,
-    stimulus, wiring: connection.ports, input, fresh, actual, browserReference: decision.state,
+    stimulus, wiring, input, fresh, actual, browserReference: decision.state,
     outputs: {LD1: actual === 'NORMAL', LD2: ['WARNING','DEGRADED'].includes(actual),
       LD3: ['DANGER','FAULT'].includes(actual), PE11: actual === 'DANGER' ? '연속' : actual === 'WARNING' ? '간헐' : '꺼짐'},
-    events,
+    events: trace,
   };
 }
