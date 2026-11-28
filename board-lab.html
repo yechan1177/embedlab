@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>가상 보드 실험실 · EmbedLab</title>
+  <meta name="description" content="NUCLEO-H743ZI2의 공식 헤더 지도에서 센서를 배선하고 펌웨어 판단 코드를 브라우저에서 실행합니다.">
+  <link rel="icon" href="./favicon.svg">
+  <link rel="stylesheet" href="./board-lab.css">
+</head>
+<body>
+  <header class="top"><a href="./index.html">EmbedLab</a><nav aria-label="실습 도구"><a href="./index.html">회로 실습실로 돌아가기</a></nav></header>
+  <main>
+    <section class="intro">
+      <p class="model-name">STM32H7 / MB1364</p>
+      <h1>NUCLEO-H743ZI2 가상 실험실</h1>
+      <p>센서 단자를 고르고 보드의 헤더 핀에 연결하세요. 배선과 입력값을 바꿀 때마다 펌웨어의 판단 코드가 실행되고 LED·부저 상태가 갱신됩니다.</p>
+    </section>
+    <div class="workspace">
+      <section class="panel board" aria-labelledby="board-title">
+        <div class="headline"><h2 id="board-title">보드 헤더</h2><a id="source" target="_blank" rel="noopener">ST UM2407 ↗</a></div>
+        <div class="pcb">
+          <span class="usb">USB</span><span class="link-chip">STLINK-V3E</span>
+          <div class="pcb-body">
+            <button class="outer left" data-bank="CN11" type="button">CN11</button>
+            <div class="inner"><button data-bank="CN8" type="button">CN8</button><button data-bank="CN9" type="button">CN9</button></div>
+            <div class="mcu">STM32H743<span>ARM Cortex-M7</span></div>
+            <div class="inner"><button data-bank="CN7" type="button">CN7</button><button data-bank="CN10" type="button">CN10</button></div>
+            <button class="outer right" data-bank="CN12" type="button">CN12</button>
+          </div>
+          <div class="pcb-bottom"><span>USER</span><span>USB OTG</span><span>ETHERNET</span></div>
+        </div>
+        <div class="headline pins-title"><h3 id="bank-title">CN7</h3><label>핀 검색 <input type="search" id="query" placeholder="PB8, D15, CN7.2"></label></div>
+        <div class="pins" id="pins" aria-label="선택한 헤더의 핀"></div>
+        <p class="pin-note" id="pin-note" aria-live="polite">핀을 선택하면 연결 정보를 표시합니다.</p>
+      </section>
+      <section class="panel wiring" aria-labelledby="wire-title">
+        <div class="headline"><h2 id="wire-title">센서 배선</h2><span id="wire-count"></span></div>
+        <p id="wire-hint" aria-live="polite">단자를 선택하고 보드 핀을 누르세요.</p>
+        <div id="modules"></div>
+        <div class="actions"><button type="button" id="reset">기본 배선 복원</button><button type="button" id="unplug" disabled>선택 단자 단선</button></div>
+      </section>
+    </div>
+    <div class="workspace lower">
+      <section class="panel" aria-labelledby="test-title">
+        <h2 id="test-title">실험 조건</h2>
+        <label class="field">실험 예제<select id="case"></select></label>
+        <div class="stimulus">
+          <label>거리 (cm)<input id="distance" type="number" min="20" max="400" value="330" step="1"></label>
+          <label>영상 나이 (ms)<input id="age" type="number" min="-10000" max="10000" value="100" step="1"></label>
+          <label>소리 특징량<input id="sound" type="number" min="0" max="1" value="0.22" step="0.01"></label>
+          <label>온도 (°C)<input id="temperature" type="number" min="-40" max="85" value="26" step="1"></label>
+        </div>
+        <label class="checkbox"><input id="person" type="checkbox"> 사람이 감지된 영상 입력</label>
+      </section>
+      <section class="panel" aria-labelledby="result-title">
+        <div class="headline"><h2 id="result-title">동작 결과</h2><button type="button" id="export" disabled>실행 JSON 저장</button></div>
+        <div class="result" aria-live="polite"><strong id="state">불러오는 중</strong><span id="comparison"></span></div>
+        <div id="outputs" class="outputs"></div>
+        <div id="trace" class="trace"></div>
+      </section>
+    </div>
+    <footer>ToF 예제에는 380 cm 배경이 있습니다. 이 모델은 확장 헤더 배선과 ToF·ADC·환경·영상 입력에 대한 C++ 판단 코드를 검증합니다. 주변장치 레지스터, ADC 전기 특성, 실제 파형, MCU 실행 타이밍은 모델 범위 밖입니다.</footer>
+  </main>
+  <script type="module" src="./board-lab.mjs"></script>
+</body>
+</html>
