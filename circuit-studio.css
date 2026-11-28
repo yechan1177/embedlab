@@ -162,3 +162,6 @@ dialog a {display:inline-block;margin-top:8px}
 .stage[data-view=angled] .plane {transform:rotateX(32deg) rotateZ(-7deg) scale(.91)}
 .stage[data-view=angled] .board,.stage[data-view=angled] .component {box-shadow:0 7px 0 #526e7b69,0 12px 17px #35516b49}
 #angled[aria-pressed=true] {color:#234dba;background:#eaf1ff}
+nav .workspace-link {font-size:.88rem;font-weight:600;padding:7px 9px;color:#38536e;white-space:nowrap}
+nav .workspace-link:hover {color:var(--accent)}
+@media(max-width:440px){nav .workspace-link{font-size:.77rem;padding:5px 5px}}
