@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>최종 프로젝트 · EmbedLab</title>
+<meta name="description" content="작업자 안전 모니터링의 센서 연결, 경보, 시험 결과를 확인합니다.">
+<link rel="icon" href="./favicon.svg"><link rel="stylesheet" href="./lab-layout.css"><link rel="stylesheet" href="./final-project.css">
+</head>
+<body class="lab-page">
+<header class="top"><a class="lab-brand" href="./index.html">EmbedLab</a><nav aria-label="실습 메뉴"><a href="./index.html">회로 실습</a><a href="./board-lab.html">센서 실험</a><a href="./assignment3.html">고장 테스트</a></nav></header>
+<main>
+  <section class="intro"><h1>작업자 안전 모니터링</h1><p>센서 데이터를 모아 사람의 접근을 감지하고, 연결이 끊겼을 때도 경보가 어떻게 동작하는지 확인합니다.</p></section>
+  <div class="lab-pair">
+    <section class="panel lab-start" aria-labelledby="setup-title">
+      <h2 id="setup-title">테스트 상황</h2>
+      <label class="field" for="scenario">3초 동안 가상 보드에서 실행할 상황을 선택합니다.</label>
+      <select id="scenario"></select>
+      <button class="primary-button" type="button" id="project-run" disabled>테스트 실행</button>
+    </section>
+    <section class="panel lab-result" aria-labelledby="result-title">
+      <h2 id="result-title">동작 결과</h2>
+      <div class="result" aria-live="polite">
+        <strong id="project-state">보드를 준비하는 중</strong>
+        <p id="project-reason"></p>
+      </div>
+      <div class="project-indicators" id="project-indicators"></div>
+    </section>
+  </div>
+  <section class="panel project-history" aria-labelledby="history-title">
+    <h2 id="history-title">상태가 바뀐 시점</h2>
+    <p class="quiet" id="project-summary">테스트를 실행하면 주요 변화가 표시됩니다.</p>
+    <ol id="project-history"></ol>
+  </section>
+  <details class="panel lab-details"><summary>센서 연결과 처리 과정</summary><div class="detail-body">
+    <ul class="project-architecture"><li><b>센서 입력</b><span>거리·온도는 I²C, 마이크는 아날로그 입력(ADC), 카메라 감지 결과는 직렬 통신(UART)을 사용합니다.</span></li>
+    <li><b>상태 판단</b><span>최근에 받은 값만 사용합니다. 거리가 가까우면 영상이 없어도 위험 상태를 표시합니다.</span></li>
+    <li><b>표시와 기록</b><span>표시등과 부저가 상태를 알리고, 실행 기록에는 시간별 센서 상태와 판단 결과가 남습니다.</span></li></ul>
+  </div></details>
+  <details class="panel lab-details"><summary>시험 결과와 기록</summary><div class="detail-body">
+    <p>표의 시간은 가상 보드에서 계산한 값입니다. 실물 응답시간은 보드에서 별도로 측정합니다.</p>
+    <div class="project-table"><table><thead><tr><th>테스트</th><th>최종 상태</th><th>결과</th><th>가상 반응 시간</th></tr></thead><tbody id="project-table"></tbody></table></div>
+    <button class="secondary-button" type="button" id="project-export" disabled>실행 기록 저장</button>
+  </div></details>
+  <footer>브라우저 시뮬레이션 · 작업자 안전 모니터링 최종 프로젝트</footer>
+</main><script type="module" src="./final-project.mjs"></script>
+</body></html>

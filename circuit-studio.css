@@ -165,3 +165,8 @@ dialog a {display:inline-block;margin-top:8px}
 nav .workspace-link {font-size:.88rem;font-weight:600;padding:7px 9px;color:#38536e;white-space:nowrap}
 nav .workspace-link:hover {color:var(--accent)}
 @media(max-width:440px){nav .workspace-link{font-size:.77rem;padding:5px 5px}}
+
+.related-labs{display:flex;gap:11px;flex-wrap:wrap;justify-content:flex-end}
+.related-labs a{color:#244fae;background:#eaf1ff;border:1px solid #d5e1fa;border-radius:8px;padding:5px 9px}
+.reading #reading.reading-text{font-size:clamp(1rem,2vw,1.35rem)}
+@media(max-width:540px){.intro{flex-direction:column;align-items:flex-start;gap:8px}.related-labs{justify-content:flex-start}.related-labs a{font-size:.82rem}.masthead nav{gap:1px}.masthead nav a,.masthead nav button{font-size:.74rem;padding:5px}.toolbar #undo{margin-left:0}}

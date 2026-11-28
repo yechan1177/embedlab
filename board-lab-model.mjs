@@ -1,14 +1,11 @@
-import {PINS} from './board-pinmap.mjs';
+import {H743_PROFILE, SIGNAL_ROLES, equivalentPin} from './board-profiles.mjs';
 import {EXPECTED_WIRES, simulateHardware} from './hardware-lab-model.mjs';
 import {isVisionFresh} from './model.mjs';
 
-const PRIMARY = {
-  '3V3': 'CN8.7', GND: 'CN8.11', PB8: 'CN7.2',
-  PB9: 'CN7.4', PA3: 'CN9.1', PD6: 'CN9.4',
-};
-export const DEFAULT_CONNECTIONS = Object.freeze(Object.fromEntries(
-  Object.entries(EXPECTED_WIRES).map(([port, net]) => [port, PRIMARY[net]]),
-));
+export function defaultConnections(profile=H743_PROFILE) {
+  return Object.fromEntries(Object.entries(EXPECTED_WIRES).map(([port,net])=>[port,profile.bindings[SIGNAL_ROLES[net]]]));
+}
+export const DEFAULT_CONNECTIONS = Object.freeze(defaultConnections());
 const STATES = ['NORMAL', 'WARNING', 'DANGER', 'DEGRADED', 'FAULT'];
 
 export const EXPERIMENTS = Object.freeze({
@@ -24,17 +21,24 @@ export const EXPERIMENTS = Object.freeze({
   alternate: {label: 'Morpho I²C 핀', expected: 'NORMAL', stimulus: [330, false, 100], edit: ['tof.SCL', 'CN12.3']},
 });
 
-export function experimentInput(id) {
+export function experimentInput(id, profile=H743_PROFILE) {
   const {stimulus: [distanceCm, person, cameraAgeMs], edit} = EXPERIMENTS[id];
-  const connections = {...DEFAULT_CONNECTIONS};
-  if (edit) connections[edit[0]] = edit[1];
+  const connections = defaultConnections(profile);
+  if (edit) {
+    const [port,pin]=edit;
+    if (id==='swap') connections[port]=profile.bindings.sda;
+    else if (id==='alternate') connections[port]=equivalentPin(profile,'scl')?.id??profile.bindings.scl;
+    else connections[port]=pin;
+  }
   return {connections, stimulus: {distanceCm, person, cameraAgeMs, soundLevel: .22, temperatureC: 26}};
 }
 
-export function runBoard({connections, stimulus}, compiledDecision) {
-  const resolved = Object.fromEntries(Object.entries(EXPECTED_WIRES).map(([port]) => [
-    port, PINS[connections[port]]?.net ?? null,
-  ]));
+export function runBoard({connections, stimulus}, compiledDecision, profile=H743_PROFILE) {
+  const resolved = Object.fromEntries(Object.entries(EXPECTED_WIRES).map(([port,required])=>{
+    const pad=profile.pins[connections[port]];
+    const target=profile.pins[profile.bindings[SIGNAL_ROLES[required]]];
+    return [port,pad ? pad.net===target.net ? required : pad.id : null];
+  }));
   const {connection, input, decision, events} = simulateHardware({wires: resolved, stimulus});
   const fresh = isVisionFresh(input.cameraOk, input.visionAgeMs);
   const actual = STATES[compiledDecision(
@@ -43,7 +47,7 @@ export function runBoard({connections, stimulus}, compiledDecision) {
   )];
   if (!actual) throw new Error('펌웨어 판단 코드에서 정의되지 않은 상태를 반환했습니다.');
   return {
-    board: 'NUCLEO-H743ZI2', engine: 'decision.h → WebAssembly', connections,
+    board: profile.name, engine: 'decision.h → WebAssembly', connections,
     stimulus, wiring: connection.ports, input, fresh, actual, browserReference: decision.state,
     outputs: {LD1: actual === 'NORMAL', LD2: ['WARNING','DEGRADED'].includes(actual),
       LD3: ['DANGER','FAULT'].includes(actual), PE11: actual === 'DANGER' ? '연속' : actual === 'WARNING' ? '간헐' : '꺼짐'},

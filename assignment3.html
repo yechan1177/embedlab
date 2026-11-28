@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>고장 테스트 · EmbedLab</title>
+<meta name="description" content="영상 시간 오류와 거리 센서 고장을 재현하고 경보가 예상대로 동작하는지 확인합니다.">
+<link rel="icon" href="./favicon.svg">
+<link rel="stylesheet" href="./lab-layout.css">
+</head>
+<body class="lab-page">
+<header class="top"><a class="lab-brand" href="./index.html">EmbedLab</a><nav aria-label="실습 메뉴"><a href="./index.html">회로 실습</a><a href="./board-lab.html">센서 실험</a></nav></header>
+<main>
+  <section class="intro">
+    <h1>고장 테스트</h1>
+    <p>영상 시간이 맞지 않거나 거리 센서가 끊긴 상황에서 경보가 예상대로 동작하는지 확인합니다.</p>
+  </section>
+  <div class="lab-pair">
+    <section class="panel lab-start" aria-labelledby="test-title">
+      <h2 id="test-title">테스트 상황</h2>
+      <label class="field" for="case">확인할 상황을 선택합니다.</label>
+      <select id="case"></select>
+      <button class="primary-button" id="run" type="button">테스트 실행</button>
+    </section>
+    <section class="panel lab-result" aria-labelledby="result-title">
+      <h2 id="result-title">테스트 결과</h2>
+      <div id="outcome" class="result" aria-live="polite">
+        <strong id="test-status">테스트 대기</strong>
+        <p id="test-explanation">테스트를 실행하면 개선 전후의 결과를 확인할 수 있습니다.</p>
+      </div>
+      <div id="cards" class="compare-results"></div>
+    </section>
+  </div>
+  <details class="panel lab-details">
+    <summary>오류가 발생한 이유</summary>
+    <div class="detail-body">
+      <p>이전 코드는 너무 오래된 영상만 제외했습니다. 개선한 코드는 판정 시각보다 미래로 기록된 영상도 제외합니다. 가까운 사람을 감지한 경우에는 영상 오류가 있어도 거리 센서의 경보가 우선합니다.</p>
+      <img class="timeline-image" src="./assignment3-timeline.svg" alt="판정 시각 1000 ms보다 영상 시각 1030 ms가 뒤에 있어 영상 시간차가 −30 ms인 예제">
+    </div>
+  </details>
+  <details class="panel lab-details">
+    <summary>테스트 조건과 실행 기록</summary>
+    <div class="detail-body">
+      <p id="condition-summary" class="quiet"></p>
+      <pre id="log"></pre>
+      <button class="secondary-button" id="download" type="button">실행 기록 저장</button>
+    </div>
+  </details>
+  <footer>가상 입력을 사용해 개선 전후의 판단을 비교합니다.</footer>
+</main>
+<script type="module" src="./assignment3.mjs?v=2"></script>
+</body>
+</html>

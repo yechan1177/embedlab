@@ -184,8 +184,8 @@ function renderProbesAndHint() {
 function updateGuide() {
   const ready=analysis && (analysis.led.D1 ?? 0)>.0001;
   const messages={
-    led:{title:'첫 실습 · LED 켜기',body:ready?'LED가 켜졌어요. 이제 두 단자 사이의 전압을 재보세요.':'LED의 <b>−</b> 단자와 보드의 <b>GND</b>를 차례대로 누르세요.'},
-    pwm:{title:'PWM 파형 보기',body:'<b>듀티비</b>를 바꾸고 CH1 파형에서 전압이 높은 구간의 길이를 비교하세요.'},
+    led:{title:'첫 실습: LED 켜기',body:ready?'LED가 켜졌습니다. 이제 LED의 두 단자 사이 전압을 측정할 수 있습니다.':'LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.'},
+    pwm:{title:'PWM 파형 보기',body:'<b>켜짐 비율</b>을 바꾸면 1번 파형의 전압이 높은 구간이 달라집니다.'},
     rc:{title:'커패시터의 충전과 방전',body:'<b>CH2</b>를 C1의 <b>1</b>번에 꽂아 PWM과 충·방전 파형을 비교하세요.'},
     blank:{title:'회로 만들기',body:'부품을 골라 추가하고, 핀 두 개를 연결해 전류가 흐를 경로를 만들어 보세요.'},
   };
@@ -200,15 +200,15 @@ function updateDmm() {
   const {red,black}=probes;
   const isV=mode==='voltage';
   const isCurrent=mode==='current';
-  ui['reading-kind'].textContent={voltage:'DC V',current:'DC mA',resistance:'저항',continuity:'도통'}[mode];
+  ui['reading-kind'].textContent={voltage:'직류 전압',current:'직류 전류',resistance:'저항',continuity:'연결 확인'}[mode];
   ui['reading-unit'].textContent=isV?'V':isCurrent?'mA':mode==='resistance'?'Ω':'';
   let reading='—';
-  let note='빨강과 검정 프로브를 각각 핀에 연결하세요.';
+  let note='두 측정선을 핀에 연결하면 결과가 표시됩니다.';
   if (isV) {
     if (!analysis.fault && red && black) {
       if (dmmValue == null) {
-        reading='부동';
-        note='기준에 연결되지 않은 핀이 있습니다. GND 또는 회로 배선을 확인하세요.';
+        reading='측정할 수 없음';
+        note='기준 접지에 연결되지 않은 핀이 있습니다. 배선을 확인해 주세요.';
       } else {
         reading=dmmValue.toFixed(3);
         note= red===black ? '프로브 두 개가 같은 핀을 측정하고 있습니다.' : name(red)+' − '+name(black)+'의 직류 전압입니다.';
