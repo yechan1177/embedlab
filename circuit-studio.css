@@ -310,7 +310,7 @@ nav .workspace-link:hover {color:var(--accent)}
 .stage[data-tool=delete] .wires {z-index:8}
 .stage[data-tool=delete] .wires path[data-wire] {cursor:crosshair;stroke-width:5}
 .stage[data-tool=delete] .wires path[data-wire]:is(:hover,:focus-visible) {stroke:#b53942;stroke-width:8;outline:0}
-.stage:not([data-tool=delete]) .wires path[data-wire] {cursor:default}
+.stage:not([data-tool=delete]) .wires path[data-wire] {pointer-events:none}
 .part-body {rotate:var(--part-angle,0deg)}
 [data-kind=led][data-color=green] .symbol {background:#386e5e;border-color:#235340}
 [data-kind=led][data-color=green][data-lit=true] .symbol {background:#4ed39c;border-color:#a5f2d5;box-shadow:0 0 8px 3px #32bd8699}
