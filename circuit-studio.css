@@ -290,4 +290,91 @@ nav .workspace-link:hover {color:var(--accent)}
 .component[data-mounted=true]:is(:hover,:focus-within,.part-picked) .part-top,
 .component[data-mounted=true]:is(:hover,:focus-within,.part-picked) .part-value {opacity:1}
 .component[data-mounted=true]:is(:hover,:focus-within,.part-picked) .part-top {pointer-events:auto}
+
+.sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.board-toolbar #show-pad-labels[aria-pressed="true"] {color:#234db6;background:var(--tint)}
+.stage[data-show-pin-numbers] .pcb-pad:not([data-channel])::after {
+  content:attr(data-pin-number);position:absolute;inset:0;display:grid;place-items:center;
+  color:#fff;font:700 clamp(4px,.46vw,8px)/1 system-ui;text-shadow:0 0 2px #111,0 0 2px #111;
+  rotate:calc(-1 * var(--board-angle,0deg));pointer-events:none;
+}
+.stage .pcb-pad.inspected-pad {outline:2px solid #235bc8;outline-offset:1px}
+.stage .pcb-pad:not([data-channel]):is(:hover,:focus-visible)::after {
+  content:attr(data-pad-caption);position:absolute;inset:auto;top:calc(100% + 3px);left:50%;transform:translateX(-50%);
+  background:#243c59;color:#fff;border-radius:3px;padding:2px 4px;white-space:nowrap;
+  font:650 10px/1.2 ui-monospace,Consolas,monospace;rotate:calc(-1 * var(--board-angle,0deg));pointer-events:none;
+}
+.pin-code-actions {display:flex;gap:10px;align-items:center;padding:0 13px 10px;color:#42586c;font-size:.83rem}
+.pin-code-actions button {padding:3px 7px}
+.pin-code-actions code {color:#1b479d;font-weight:700}
+.stage[data-tool=delete] .wires {z-index:8}
+.stage[data-tool=delete] .wires path[data-wire] {cursor:crosshair;stroke-width:5}
+.stage[data-tool=delete] .wires path[data-wire]:is(:hover,:focus-visible) {stroke:#b53942;stroke-width:8;outline:0}
+.stage:not([data-tool=delete]) .wires path[data-wire] {cursor:default}
+.part-body {rotate:var(--part-angle,0deg)}
+[data-kind=led][data-color=green] .symbol {background:#386e5e;border-color:#235340}
+[data-kind=led][data-color=green][data-lit=true] .symbol {background:#4ed39c;border-color:#a5f2d5;box-shadow:0 0 8px 3px #32bd8699}
+[data-kind=led][data-color=yellow] .symbol {background:#8b6829;border-color:#654312}
+[data-kind=led][data-color=yellow][data-lit=true] .symbol {background:#ffc34f;border-color:#fff1b5;box-shadow:0 0 8px 3px #e7a12899}
+#part-color-control {display:block;margin-top:10px}
+.dialog-actions {flex-wrap:wrap}
+.toolbar select {max-width:min(48vw,265px)}
+.bench-tools {flex-wrap:wrap}
+
+.module-card {
+  position:absolute;z-index:5;min-height:90px;padding:7px 8px 6px;border:1px solid #85a19d;border-radius:8px;
+  background:#e6f1ef;box-shadow:0 2px 4px #193e4725;transform-origin:center;user-select:none;
+}
+.module-card[data-module=pi] {border-color:#809d77;background:#e9f2e4}
+.module-card[data-module=camera] {border-color:#8a9aac;background:#e8edf5}
+.module-card[data-module=buzzer] {border-color:#9ca7b4;background:#ebeff5}
+.module-card.part-picked {outline:2px solid #3b66cc;outline-offset:2px}
+.module-heading {display:flex;justify-content:space-between;align-items:flex-start;gap:4px}
+.module-grip,.module-remove {padding:1px 2px;border:0;background:transparent;line-height:1.25}
+.module-grip {color:#214d50;text-align:left;font-size:.73rem;cursor:grab;touch-action:none}
+.module-remove {font-size:.82rem;padding-inline:4px}
+.module-ports {display:flex;justify-content:space-around;gap:3px;margin-top:7px}
+.module-card .pin {
+  flex:0 1 29px;width:29px;height:22px;border-radius:4px;border:1px solid #fff;
+  background:#426878;--pin-color:#426878;font-size:.62rem;font-family:ui-monospace,monospace;
+}
+.module-card .pin.wired {box-shadow:0 0 0 1px #3478b8;background:#225f84}
+.module-card .pin[aria-pressed=true] {outline:2px solid #2052b4;outline-offset:1px}
+.module-card .pin[data-module-port=GND] {--pin-color:#455164;background:#455164}
+.module-card .pin[data-module-port=VCC] {--pin-color:#a04355;background:#a04355}
+.module-status {display:block;margin-top:3px;color:#596b72;font-size:.64rem}
+.module-card[data-ready=true] .module-status {color:#14603e;font-weight:700}
+.stage[data-tool=move] .module-card {cursor:grab;touch-action:none}
+
+.bench-side {display:grid;align-content:start;gap:10px;min-width:0}
+.bench-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border:1px solid var(--line);border-radius:11px;background:#fff}
+.bench-tabs button {padding:8px 2px;min-width:0;white-space:nowrap;font-size:.85rem}
+.bench-tabs button[aria-pressed="true"] {color:#1e49a1;background:#e8f0ff;border-color:#b7caee}
+.bench-dock {padding:13px 14px;display:grid;gap:9px}
+.bench-dock p,.bench-dock label,.bench-dock summary {font-size:.82rem;color:#465970}
+.bench-dock details {padding-block:5px;border-top:1px solid var(--line)}
+.bench-dock summary {cursor:pointer;font-weight:650}
+.bench-dock textarea {
+  width:100%;max-width:100%;resize:vertical;background:#f6f8fb;color:#172a43;border:1px solid #bdccdc;border-radius:7px;
+  padding:9px 10px;font:13px/20px ui-monospace,Consolas,monospace;tab-size:2;white-space:pre;overflow:auto;
+}
+.bench-dock #bench-ai-request,.bench-dock #bench-ai-answer {white-space:pre-wrap;overflow-wrap:anywhere}
+.dock-actions {display:flex;flex-wrap:wrap;gap:5px}
+.dock-actions button,.debug-diagnostics button {padding:4px 8px;font-size:.81rem}
+.dock-actions .bench-primary {color:#fff;border-color:#2858c5;background:#2858c5}
+.dock-actions .bench-primary:hover:not(:disabled) {color:#fff;background:#1947ab}
+.bench-dock pre {margin:3px 0 0;padding:8px;background:#172a3d;color:#d7edf6;border-radius:6px;max-height:170px;white-space:pre-wrap;overflow:auto;font-size:.77rem;overflow-wrap:anywhere}
+.debug-diagnostics {display:grid;gap:6px;list-style:none;padding:0;margin:0}
+.debug-diagnostics li {display:grid;gap:3px;border-left:3px solid #b3c9ed;background:#f3f7fc;padding:5px 8px;font-size:.8rem}
+.debug-diagnostics button {justify-self:start}
+.bench-dock input[type=file] {max-width:100%;font-size:.76rem;margin-top:5px}
+#debug-image-preview {display:block;max-width:100%;max-height:155px;object-fit:contain;border-radius:5px}
+.sensor-controls {gap:7px}
+.sensor-scenario {display:flex;justify-content:space-between;gap:5px;align-items:center}
+.sensor-inputs {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sensor-inputs label {display:grid;gap:2px}
+.sensor-inputs input {width:100%}
+#bench-sensor-state {font-weight:700}
+#bench-sensor-state[data-state=DANGER],#bench-sensor-state[data-state=FAULT] {color:#a6353e}
+#bench-sensor-state[data-state=WARNING],#bench-sensor-state[data-state=DEGRADED] {color:#775311}
 @media(max-width:540px){.intro{flex-direction:column;align-items:flex-start;gap:8px}.related-labs{justify-content:flex-start}.related-labs a{font-size:.82rem}.masthead nav{gap:1px}.masthead nav a,.masthead nav button{font-size:.74rem;padding:5px}.toolbar #undo{margin-left:0}}

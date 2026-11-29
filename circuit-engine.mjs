@@ -119,7 +119,38 @@ function outputSources(project, profile) {
     if(mode==='input') continue;
     sources.push({id,volts:mode==='pwm'?null:mode==='high'?REF_VOLTAGE:0,g:1/40});
   }
+  for(const [id,samples] of Object.entries(project.analogSignals??{})) {
+    if(samples.length) sources.push({id,samples,volts:samples[0],mean:samples.reduce((sum,value)=>sum+value,0)/samples.length,g:1/1000});
+  }
   return sources;
+}
+
+export function idealWires(project) {
+  const mountedLeads=project.parts.flatMap(part=>(part.holes??[]).map((hole,index)=>wire(pinId(part,index?'b':'a'),hole)));
+  const node=id=>electricalNode(id,project.profile);
+  return [...project.wires,...mountedLeads].map(({a,b})=>({a:node(a),b:node(b)})).filter(({a,b})=>a&&b);
+}
+
+function wireGroups(wires) {
+  const parent=new Map();
+  function root(id) {
+    let key=id;
+    while(parent.has(key))key=parent.get(key);
+    return key;
+  }
+  for(const {a,b} of wires) {
+    const left=root(a),right=root(b);
+    if(left!==right)parent.set(left,right);
+  }
+  return root;
+}
+
+export function sameIdealNet(project) {
+  const root=wireGroups(idealWires(project));
+  return (a,b)=>{
+    a=electricalNode(a,project.profile);b=electricalNode(b,project.profile);
+    return Boolean(a&&b&&root(a)===root(b));
+  };
 }
 
 // Collapse ideal wires before solving Kirchhoff's current equations.
@@ -127,23 +158,15 @@ function compile(project,ammeter,pads=[]) {
   const profile=project.profile ?? H743_PROFILE;
   const node = id=>electricalNode(id,profile);
   const sources=outputSources(project,profile);
-  const mountedLeads=project.parts.flatMap(part=>(part.holes??[]).map((hole,index)=>wire(pinId(part,index?'b':'a'),hole)));
-  const wires = [...project.wires,...mountedLeads].map(({a,b})=>({a:node(a), b:node(b)}));
-  const terminalNode=id=>id?.startsWith('gpio.')||id?.startsWith('bbnet.');
+  const wires=idealWires(project);
+  const terminalNode=id=>id?.startsWith('gpio.')||id?.startsWith('bbnet.')||id?.startsWith('module.');
   const probes=[...(ammeter??[]).map(node),...pads].filter(terminalNode);
-  const solveIds=[...BOARD_PINS.map(pin=>pin.id),...sources.filter(source=>source.rail).map(source=>source.id),
+  const solveIds=[...BOARD_PINS.map(pin=>pin.id),...sources.filter(source=>source.rail||source.samples).map(source=>source.id),
     ...project.parts.flatMap(part=>[pinId(part,'a'),pinId(part,'b')]),...probes];
   const terminals=wires.flatMap(({a,b})=>[a,b]).filter(terminalNode);
   const ids=[...new Set([...solveIds,...terminals,...sources.map(source=>source.id)])];
-  const parent = new Map(ids.map(id=>[id,id]));
-  function root(id) {
-    let node = id;
-    while (parent.get(node) !== node) node = parent.get(node);
-    return node;
-  }
-  for (const {a,b} of wires) {
-    if (parent.has(a) && parent.has(b)) parent.set(root(a),root(b));
-  }
+  const present=new Set(ids);
+  const root=wireGroups(wires.filter(({a,b})=>present.has(a)&&present.has(b)));
   const common = root(GROUND);
   // Jumper-only islands have no source or load. They need no matrix slot.
   const nodes = [...new Set(solveIds.map(root))].filter(id=>id!==common);
@@ -157,7 +180,7 @@ function compile(project,ammeter,pads=[]) {
   const measured=ammeter?.map(pin=>map[node(pin)]);
   const gauge=measured?.every(Number.isInteger) ? {a:measured[0],b:measured[1],value:.25} : null;
   if (gauge) branches.push({...gauge,kind:'resistor'});
-  const fault=project.power ? sourceFault(drivers,common,project.duty) : null;
+  const fault=project.power ? sourceFault(drivers.filter(source=>!source.samples),common,project.duty) : null;
   return {map, branches, count:nodes.length, drivers:drivers.filter(source=>source.node>=0), idle, fault, gauge};
 }
 
@@ -212,7 +235,11 @@ function step(net, project, time, dt, memory, prev, staticAverage) {
   for (let iteration=0;iteration<12;iteration++) {
     const system=matrix(net.count);
     if (powered) {
-      for(const source of net.drivers) stamp(system,source.node,-1,source.g,source.volts ?? level);
+      for(const source of net.drivers) {
+        const sourceLevel=source.samples ?
+          (staticAverage?source.mean:source.samples[Math.floor(time*16000)%source.samples.length]) : source.volts??level;
+        stamp(system,source.node,-1,source.g,sourceLevel);
+      }
     }
     net.branches.forEach((part,i)=>{
       if (part.kind==='resistor') stamp(system,part.a,part.b,1/part.value);

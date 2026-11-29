@@ -1,9 +1,12 @@
 import {
   GROUND, SUPPLY, SUPPLY_5V, PWM, REF_VOLTAGE, PARTS, createProject, pinId, simulateCircuit, resistance, voltage, electricalNode, pinMode, setPinMode,
-} from './circuit-engine.mjs?v=24';
+} from './circuit-engine.mjs?v=25';
 import {breadboardNode, footprint, holeId, holeLabel, railColumns, railRows, readHole, terminalColumns, terminalRows} from './breadboard.mjs';
 import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
+import {PRESETS as sensorScenarios} from './hardware-lab-model.mjs';
+import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs';
+import {mountCircuitDock,stateNames} from './circuit-dock.mjs';
 const profiles=listBoards();
 const profileKey='embedlab-circuit-board-v2';
 let selectedBoard=defaultBoardChoice();
@@ -24,9 +27,16 @@ const faultLabel={
 };
 let inspectedPad='', gpioPad='', pinPickerMode='wire';
 function prepareProject(preset) {
-  const circuit = createProject(preset);
+  if(preset==='sensor')return createSensorProject(profile).project;
+  const circuit = createProject(preset==='gpio'?'pwm':preset);
   circuit.profile=profile;
-  circuit.wires = circuit.wires.map(({a,b})=>({a:physicalId(a), b:physicalId(b)}));
+  circuit.wires = circuit.wires.map(({a,b})=>({
+    a:preset==='gpio'&&a===PWM&&!profile.bindings.pwm?profile.bindings.adc:physicalId(a),
+    b:physicalId(b)
+  }));
+  if(preset==='gpio'&&profile.bindings.pwm)setPinMode(circuit,profile.bindings.pwm,'input');
+  circuit.modules=[];
+  circuit.moduleLayout=Object.create(null);
   return circuit;
 }
 
@@ -46,16 +56,23 @@ let tool = 'dmm';
 let editing = null;
 let drag = null;
 let pinDrag = null;
+let moduleDrag = null;
 let benchTool = 'wire';
 let holdingSpace = false;
 let panGesture = null;
 let viewOffset = {x:0,y:0};
 let pickedPart = null;
+let pickedModule = '';
 let dropHint = '';
 let benchLayout;
 let suppressClick = false;
 let analysis, dmmValue, plotted = [];
 let updatePending = false;
+let stimulus=newStimulus();
+const dock=mountCircuitDock({
+  ui,context:()=>({project,stimulus}),update:requestUpdate,openPins:()=>openPinPicker('inspect'),
+  describe:name,focusPort,
+});
 
 function defaults() {
   return {red:'',black:physicalId(GROUND),ch1:'',ch2:'','scope-gnd':physicalId(GROUND)};
@@ -63,6 +80,10 @@ function defaults() {
 
 function name(id) {
   if (readHole(id)) return '빵판 '+holeLabel(id);
+  if (id.startsWith('module.')) {
+    const [,unit,port]=id.split('.');
+    return (benchModules[unit]?.name??unit)+' '+port;
+  }
   if (Object.hasOwn(profile.pins,id)) return describeProfilePad(profile.pins[id]);
   const [partId,end] = id.split('.');
   const part = project.parts.find(item=>item.id===partId);
@@ -102,6 +123,8 @@ function renderBoard() {
     terminal.tabIndex=quick ? 0 : -1;
     const node=circuitNode(pad.id);
     terminal.dataset.inert=String(!node);
+    terminal.dataset.pinNumber=pad.number;
+    terminal.dataset.padCaption=pad.id+' · '+pad.net;
     if(node)terminal.dataset.pinKind=pinRole[node]?'rail':'gpio';
     if(quick) terminal.classList.add(quick.className);
     if(pad.number===1) terminal.dataset.first='';
@@ -111,7 +134,7 @@ function renderBoard() {
     const shortcut=button(label);
     shortcut.dataset.quickPin=id;
     shortcut.title=name(id);
-    shortcut.addEventListener('click',()=>choosePin(id));
+    shortcut.addEventListener('click',()=>{chooseBenchTool('wire');choosePin(id);});
     return shortcut;
   }));
   ui['header-choice'].replaceChildren(...Object.keys(profile.headers).map(header=>new Option(header,header)));
@@ -120,12 +143,18 @@ function renderBoard() {
   ui['schematic-link'].hidden=profile!==H743_PROFILE;
   ui['pinmap-query'].value='';
   inspectedPad='';
+  ui['pin-code-actions'].hidden=true;
   const pins=Object.values(profile.pins);
   const usable=pins.filter(pad=>circuitNode(pad.id)).length;
   ui['pad-detail'].textContent='배선·측정 가능 '+usable+'개 · 전체 '+pins.length+'개 핀';
   ui['gpio-open'].disabled=!pins.some(pad=>pinMode(project,pad.id));
   for(const value of ['pwm','rc']) ui.preset.querySelector('option[value='+value+']').disabled=!profile.bindings.pwm;
+  ui.preset.querySelector('option[value=sensor]').disabled=!supportsSensorProject();
   setGeometry(false);
+}
+
+function supportsSensorProject() {
+  try {projectAlarmPins(profile);return true;}catch{return false;}
 }
 
 function boardMessage(message) {
@@ -135,17 +164,19 @@ function boardMessage(message) {
 
 function selectBoard(id,reset=false) {
   if(!Object.hasOwn(profiles,id) || (id===selectedBoard && !reset)) return;
-  if(!reset || id!==selectedBoard) circuits.set(selectedBoard,{project,preset,probes,tool});
+  if(!reset || id!==selectedBoard) circuits.set(selectedBoard,{project,preset,probes,tool,stimulus,code:ui['sketch-source'].value});
   selectedBoard=id;
   profile=profiles[id];
   pickedPart=null;
+  pickedModule='';
   dropHint='';
   chooseBenchTool('wire');
-  const compatible=profile.bindings.pwm || !['pwm','rc'].includes(preset) ? preset : 'led';
+  const compatible=(profile.bindings.pwm||!['pwm','rc'].includes(preset))&&(preset!=='sensor'||supportsSensorProject()) ? preset : 'led';
   const saved=reset ? null : circuits.get(id);
   preset=saved?.preset ?? compatible;
   project=saved?.project ?? prepareProject(preset);
   probes=saved?.probes ?? defaults();
+  stimulus=saved?.stimulus??newStimulus();
   if(!saved && ['pwm','rc'].includes(preset)) probes.ch1=physicalId(PWM);
   ui.preset.value=preset;
   ui.frequency.value=project.frequency;ui.duty.value=project.duty;
@@ -153,6 +184,10 @@ function selectBoard(id,reset=false) {
   selectTool(saved?.tool ?? (['pwm','rc'].includes(preset)?'scope':'dmm'));
   renderBoard();
   renderComponents();
+  renderModules();
+  syncStimulus();
+  dock.open(preset,selectedBoard);
+  if(saved?.code!==undefined)ui['sketch-source'].value=saved.code;
   resetView(false);
   boardMessage(profile.name+' · '+(saved?'이전에 작업한 배선을 불러왔습니다.':'선택한 보드에서 회로를 열었습니다.'));
   rememberBoardChoice(id);
@@ -204,6 +239,7 @@ function renderComponents() {
     card.className='component';
     card.dataset.part=part.id;
     card.dataset.kind=part.kind;
+    if(part.color)card.dataset.color=part.color;
     card.style.setProperty('--component-scale',(part.scale ?? 100)/100);
     const top=document.createElement('div');
     top.className='part-top';
@@ -232,6 +268,92 @@ function renderComponents() {
   requestUpdate();
 }
 
+function renderModules() {
+  const available=project.modules??[];
+  ui['bench-modules'].replaceChildren(...available.map(id=>{
+    const info=benchModules[id];
+    const card=document.createElement('div');
+    card.className='module-card';
+    card.dataset.module=id;
+    const heading=document.createElement('div');
+    heading.className='module-heading';
+    const label=button(info.name,'module-grip');
+    label.dataset.moduleGrip=id;
+    label.title='드래그하여 이동';
+    const remove=button('×','module-remove');
+    remove.setAttribute('aria-label',info.name+' 제거');
+    remove.onclick=()=>{
+      project.modules=project.modules.filter(item=>item!==id);
+      const prefix='module.'+id+'.';
+      project.wires=project.wires.filter(wire=>!wire.a.startsWith(prefix)&&!wire.b.startsWith(prefix));
+      for(const key of Object.keys(probes))if(probes[key].startsWith(prefix))probes[key]='';
+      pickedModule='';
+      clearChoice();
+      renderModules();
+    };
+    heading.append(label,remove);
+    const ports=document.createElement('div');
+    ports.className='module-ports';
+    for(const port of info.ports) {
+      const terminal=makePin(modulePort(id,port),port,info.name+' '+port);
+      terminal.dataset.modulePort=port;
+      ports.append(terminal);
+    }
+    const status=document.createElement('small');
+    status.className='module-status';
+    status.textContent='연결 확인 중';
+    card.append(heading,ports,status);
+    return card;
+  }));
+  ui['show-modules'].hidden=!available.length;
+  ui['bench-sensor-controls'].hidden=!available.some(id=>id!=='buzzer');
+  ui['sensor-sketch'].hidden=!available.length||!supportsSensorProject();
+  syncPartsButton();
+  setGeometry(false);
+  requestUpdate();
+}
+
+function positionModule(card,index) {
+  const {moduleTop,moduleWidth,moduleColumns}=benchLayout;
+  const id=card.dataset.module;
+  const placed=project.moduleLayout?.[id];
+  card.style.width=moduleWidth+'px';
+  card.style.left=(placed?.x??12+(index%moduleColumns)*(moduleWidth+8))+'px';
+  card.style.top=(placed?.y??moduleTop+Math.floor(index/moduleColumns)*104)+'px';
+  card.style.rotate=(placed?.angle??0)+'deg';
+  card.classList.toggle('part-picked',pickedModule===id);
+}
+
+function focusPort(id) {
+  const pin=ui.stage.querySelector('[data-pin="'+id+'"]');
+  if(!pin)return;
+  pin.scrollIntoView({block:'center',inline:'nearest'});
+  pin.focus({preventScroll:true});
+}
+ui['show-modules'].onclick=()=>{
+  const card=ui['bench-modules'].firstElementChild;
+  if(card)card.scrollIntoView({block:'center',inline:'nearest'});
+};
+
+const stimulusFields={'bench-distance':'distanceCm','bench-sound':'soundLevel','bench-temperature':'temperatureC','bench-vision-age':'cameraAgeMs'};
+function syncStimulus() {
+  for(const [id,key] of Object.entries(stimulusFields))ui[id].value=stimulus[key];
+  ui['bench-person'].checked=stimulus.person;
+}
+for(const [id,key] of Object.entries(stimulusFields))ui[id].oninput=()=>{
+  if(ui[id].value!==''&&ui[id].checkValidity()) {
+    stimulus[key]=ui[id].valueAsNumber;
+    requestUpdate();
+  }
+};
+ui['bench-person'].oninput=()=>{stimulus.person=ui['bench-person'].checked;requestUpdate();};
+ui['bench-scenario'].onchange=()=>{
+  const {label,...values}=sensorScenarios[ui['bench-scenario'].value];
+  stimulus=values;
+  syncStimulus();
+  requestUpdate();
+};
+
 function localPoint(x,y) {
   const layer=ui['zoom-layer'].getBoundingClientRect();
   const scale=+ui['bench-zoom'].value;
@@ -244,10 +366,12 @@ function positionPart(part,card) {
   const {tray,partSpan}=benchLayout;
   const [a,b]=(part.holes??[]).map(coord);
   const mounted=Boolean(a&&b);
-  const span=mounted ? b[0]-a[0] : partSpan;
+  const span=mounted ? Math.hypot(b[0]-a[0],b[1]-a[1]) : partSpan;
+  const angle=mounted ? Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI : part.angle??0;
   const x=mounted ? (a[0]+b[0])/2 : part.onCanvas ? part.x*ui.plane.clientWidth/100 : tray.x+(part.x-18)*tray.width/64;
-  const y=mounted ? a[1] : part.onCanvas ? part.y*ui.plane.clientHeight/100 : tray.y+(part.y-11)*tray.height/77;
+  const y=mounted ? (a[1]+b[1])/2 : part.onCanvas ? part.y*ui.plane.clientHeight/100 : tray.y+(part.y-11)*tray.height/77;
   card.style.setProperty('--lead-span',span+'px');
+  card.style.setProperty('--part-angle',angle+'deg');
   card.style.left=x+'px';
   card.style.top=y+'px';
   card.dataset.mounted=String(mounted);
@@ -286,9 +410,14 @@ function plotWire(start,end,color,index,preview=false) {
   if (preview) link.classList.add('wire-preview');
   else {
     link.dataset.wire=String(index);
+    if(benchTool==='delete') {
+      link.setAttribute('tabindex','0');
+      link.setAttribute('role','button');
+    }
     const title=document.createElementNS('http://www.w3.org/2000/svg','title');
     const {a,b}=project.wires[index];
     title.textContent=name(a)+' ↔ '+name(b)+' · 선택하면 제거';
+    if(benchTool==='delete')link.setAttribute('aria-label',title.textContent);
     link.append(title);
   }
   return link;
@@ -352,8 +481,10 @@ function renderProbesAndHint() {
     const guide=firstPin==='D1.b' && id===physicalId(GROUND);
     shortcut.classList.toggle('guide-shortcut',preset==='led' && guide && !activeProbe);
   }
-  ui.action.textContent=benchTool==='pan' ? '작업 영역을 드래그해 화면을 이동하세요.' :
+  ui.action.textContent=benchTool==='delete' ? '지울 전선을 누르세요. 전선 목록에서도 삭제할 수 있습니다.' :
+    benchTool==='pan' ? '작업 영역을 드래그해 화면을 이동하세요.' :
     benchTool==='move' ? dropHint || (pickedPart ? pickedPart.id+'의 첫 다리를 꽂을 구멍을 선택하세요.' :
+      pickedModule ? '선택한 센서를 드래그하거나 회전하세요.' :
       '부품을 드래그하거나 이름을 누른 뒤 꽂을 구멍을 선택하세요.') :
     activeProbe ?
     probeLabels[activeProbe]+' 프로브를 꽂을 핀을 선택하세요.' :
@@ -366,6 +497,8 @@ function updateGuide() {
   const messages={
     led:{title:'첫 실습: LED 켜기',body:ready?'LED가 켜졌습니다. 이제 LED의 두 단자 사이 전압을 측정할 수 있습니다.':'LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.'},
     breadboard:{title:'빵판에서 LED 켜기',body:ready?'LED가 켜졌습니다. 전원이 연결된 + 레일의 다른 구멍에서도 전압을 측정해 보세요.':'보드 전원과 접지가 각 레일에 연결되어 있는지 확인하세요.'},
+    gpio:{title:'코드로 LED 제어',body:'<b>코드 → 실행</b>을 누르면 GPIO가 바뀌면서 LED가 깜박입니다. 프로브로 해당 핀을 측정해 보세요.'},
+    sensor:{title:'작업자 안전 모니터링',body:'<b>코드 → 실행</b>을 누르고 센서 입력을 바꿔 보세요. <b>센서 위치</b>에서 배선을 바꾼 뒤 디버깅에서 원인을 찾을 수 있습니다.'},
     pwm:{title:'PWM 파형 보기',body:'<b>켜짐 비율</b>을 바꾸면 1번 파형의 전압이 높은 구간이 달라집니다.'},
     rc:{title:'커패시터의 충전과 방전',body:'<b>CH2</b>를 C1의 <b>1</b>번에 꽂아 PWM과 충·방전 파형을 비교하세요.'},
     blank:{title:'회로 만들기',body:'부품을 골라 추가하고, 핀 두 개를 연결해 전류가 흐를 경로를 만들어 보세요.'},
@@ -426,6 +559,7 @@ function updateDmm() {
 function drawScope() {
   if (tool!=='scope') return;
   const canvas=ui['scope-chart'];
+  canvas.dataset.hasSamples=String(plotted.some(channel=>channel.data.some(value=>value!=null)));
   const {width,height}=canvas.getBoundingClientRect();
   if (!width || !height) return;
   const display=Math.min(2,devicePixelRatio||1);
@@ -487,8 +621,11 @@ function requestUpdate() {
     const {red,black}=probes;
     const mode=ui['dmm-mode'].value;
     const ammeter=tool==='dmm' && mode==='current' && red && black ? [red,black] : undefined;
+    const hardware=project.modules?.length?benchSensors(project,stimulus):null;
+    project.analogSignals=hardware?.analogSignals??{};
     const usesPWM=[...project.wires.flatMap(({a,b})=>[a,b]),red,black].some(id=>pinMode(project,id)==='pwm');
     analysis=simulateCircuit(project,{seconds:usesPWM?8/project.frequency:0,points:161,ammeter});
+    if(hardware)renderSensorState(hardware);
     if (tool==='scope') {
       const periodMs=1000/project.frequency;
       ui['duty-value'].value=project.duty+'%';
@@ -528,6 +665,28 @@ function requestUpdate() {
   });
 }
 
+function renderSensorState(hardware) {
+  const {data,csi}=hardware;
+  const alarm=buzzerActive(project,analysis.frames[0]);
+  for(const card of ui['bench-modules'].children) {
+    const id=card.dataset.module;
+    let ready,text;
+    if(id==='buzzer') {
+      ready=alarm;text=alarm?'구동 신호 감지':'대기';
+    } else if(id==='camera') {
+      ready=csi;text=csi?'CSI 연결':'CSI 미연결';
+    } else {
+      ready=Boolean(data.ready[id==='pi'?'camera':id]);
+      text=ready?'입력 정상':'연결 확인';
+    }
+    card.dataset.ready=String(ready);
+    card.querySelector('.module-status').textContent=text;
+  }
+  const state=ui['bench-sensor-state'];
+  state.textContent='현재 입력 기준 · '+stateNames[data.decision.state];
+  state.dataset.state=data.decision.state;
+}
+
 function clearChoice() {firstPin='';activeProbe='';}
 function updatePointerTool() {
   ui.stage.dataset.tool=holdingSpace ? 'pan' : benchTool;
@@ -536,6 +695,7 @@ function chooseBenchTool(next) {
   if (next!==benchTool) {
     clearChoice();
     pickedPart=null;
+    pickedModule='';
     dropHint='';
   }
   benchTool=next;
@@ -546,6 +706,8 @@ function chooseBenchTool(next) {
   for (const part of project.parts) {
     ui.components.querySelector('[data-part="'+part.id+'"]')?.classList.toggle('part-picked',pickedPart===part);
   }
+  for(const card of ui['bench-modules'].children)card.classList.toggle('part-picked',card.dataset.module===pickedModule);
+  ui['rotate-picked'].disabled=!pickedPart&&!pickedModule;
   requestUpdate();
 }
 
@@ -554,8 +716,8 @@ function markFootprint(holes=[]) {
   for (const id of holes) ui.breadboard.querySelector('[data-pin="'+id+'"]')?.classList.add('drop-hole');
 }
 
-function mountingHoles(part,anchor) {
-  const holes=footprint(part.kind,anchor);
+function mountingHoles(part,anchor,angle=part.angle??0) {
+  const holes=footprint(part.kind,anchor,angle);
   if (!holes) return null;
   const occupied=new Set(project.parts.filter(item=>item!==part).flatMap(item=>item.holes??[]));
   for (const {a,b} of project.wires) {occupied.add(a);occupied.add(b);}
@@ -567,14 +729,42 @@ function mountPart(part,anchor) {
   if (holes) {
     part.holes=holes;
     pickedPart=null;
-    dropHint=part.id+' 장착 위치 · '+holes.map(holeLabel).join(', ');
+    dropHint=part.id+' 장착 위치 · '+holes.map(holeLabel).join(', ')+(breadboardNode(holes[0])===breadboardNode(holes[1])?' · 두 다리가 같은 단자 그룹에 연결됐습니다.':'');
     positionPart(part,ui.components.querySelector('[data-part="'+part.id+'"]'));
+    ui['rotate-picked'].disabled=true;
   } else {
     dropHint='빵판에서 두 다리가 들어갈 빈 구멍을 선택하세요.';
   }
   requestUpdate();
   return Boolean(holes);
 }
+
+function rotatePart(part) {
+  const angle=((part.angle??0)+90)%360;
+  if(part.holes) {
+    const holes=mountingHoles(part,part.holes[0],angle);
+    if(!holes) {dropHint='회전할 위치에 빈 구멍이 필요합니다.';requestUpdate();return;}
+    part.holes=holes;
+  }
+  part.angle=angle;
+  dropHint=part.holes&&breadboardNode(part.holes[0])===breadboardNode(part.holes[1]) ?
+    part.id+'의 두 다리가 같은 단자 그룹에 연결됐습니다.' : part.id+' · '+angle+'°';
+  positionPart(part,ui.components.querySelector('[data-part="'+part.id+'"]'));
+  requestUpdate();
+}
+
+function rotatePicked() {
+  if(pickedPart){rotatePart(pickedPart);return;}
+  if(!pickedModule)return;
+  const card=ui['bench-modules'].querySelector('[data-module="'+pickedModule+'"]');
+  if(!card)return;
+  project.moduleLayout??=Object.create(null);
+  const previous=project.moduleLayout[pickedModule];
+  project.moduleLayout[pickedModule]={x:parseFloat(card.style.left),y:parseFloat(card.style.top),angle:((previous?.angle??0)+90)%360};
+  positionModule(card,[...ui['bench-modules'].children].indexOf(card));
+  renderWires();
+}
+ui['rotate-picked'].onclick=rotatePicked;
 
 function holeAt(event) {
   return document.elementsFromPoint(event.clientX,event.clientY).find(element=>element.classList.contains('bread-hole'))?.dataset.pin;
@@ -616,8 +806,18 @@ function inspectPad(id) {
   const node=circuitNode(id);
   const label=modeLabel[pinMode(project,id)] ?? pinRole[node] ?? '핀 배치 확인용';
   ui['pad-detail'].textContent=describeProfilePad(pad)+' · '+label+(pad.note?' · '+pad.note:'');
+  ui['pin-code-actions'].hidden=!pinMode(project,id);
+  ui['pin-code'].textContent=formatPadCode(pad);
+  ui['board-pins'].querySelector('.inspected-pad')?.classList.remove('inspected-pad');
+  ui['board-pins'].querySelector('[data-pin="'+id+'"]')?.classList.add('inspected-pad');
   return Boolean(node);
 }
+ui['pin-insert'].onclick=()=>dock.insertPin(ui['pin-code'].textContent);
+ui['show-pad-labels'].onclick=()=>{
+  const shown=ui.stage.toggleAttribute('data-show-pin-numbers');
+  ui['show-pad-labels'].setAttribute('aria-pressed',String(shown));
+  ui['show-pad-labels'].textContent=shown?'핀 번호 숨기기':'핀 번호 표시';
+};
 function choosePin(id) {
   if (!inspectPad(id)) return;
   if (activeProbe) {probes[activeProbe]=id;clearChoice();}
@@ -648,6 +848,8 @@ function editPart(id) {
   ui['value-label'].textContent='값 ('+info.unit+')';
   Object.assign(ui['part-value'],{min:info.min,max:info.max,step:'any',value:editing.value});
   ui['part-scale'].value=editing.scale ?? 100;
+  ui['part-color-control'].hidden=editing.kind!=='led';
+  ui['part-color'].value=editing.color??'red';
   ui['unmount-part'].hidden=!editing.holes;
   ui['part-edit'].showModal();
 }
@@ -663,23 +865,33 @@ ui.stage.addEventListener('click',event=>{
   const edit=event.target.closest('[data-edit]');
   const grip=event.target.closest('[data-grip]');
   const card=event.target.closest('[data-part]');
+  const module=event.target.closest('[data-module]');
   const wire=event.target.closest('[data-wire]');
   if (benchTool==='pan' || holdingSpace) return;
+  if(event.target.closest('.module-remove'))return;
+  if(benchTool==='delete') {if(wire)removeWire(Number(wire.dataset.wire));return;}
   if (edit) editPart(edit.dataset.edit);
+  else if(module&&(event.target.closest('[data-module-grip]')||benchTool==='move')) {
+    chooseBenchTool('move');
+    pickedModule=module.dataset.module;
+    pickedPart=null;
+    dropHint='';
+    chooseBenchTool('move');
+  }
   else if (grip || (benchTool==='move'&&card)) {
     chooseBenchTool('move');
     pickedPart=project.parts.find(part=>part.id===card.dataset.part);
+    pickedModule='';
     dropHint='';
     chooseBenchTool('move');
   } else if (benchTool==='move') {
     if (pickedPart && pin?.classList.contains('bread-hole')) mountPart(pickedPart,pin.dataset.pin);
   } else if (pin) choosePin(pin.dataset.pin);
   else if (card) editPart(card.dataset.part);
-  else if (wire) removeWire(Number(wire.dataset.wire));
-  else {clearChoice();requestUpdate();}
+  else if (!wire) {clearChoice();requestUpdate();}
 });
 ui.stage.addEventListener('pointerdown',event=>{
-  if (panGesture || drag || pinDrag || (event.button!==0&&event.button!==1)) return;
+  if (panGesture || drag || pinDrag || moduleDrag || (event.button!==0&&event.button!==1)) return;
   suppressClick=false;
   if (benchTool==='pan' || holdingSpace || event.button===1) {
     panGesture={pointer:event.pointerId,x:event.clientX,y:event.clientY,origin:viewOrigin()};
@@ -688,7 +900,16 @@ ui.stage.addEventListener('pointerdown',event=>{
     event.preventDefault();
     return;
   }
+  if(benchTool==='delete')return;
   const pin=pinAt(event);
+  const module=event.target.closest('[data-module]');
+  if(module&&!event.target.closest('.module-remove')&&(event.target.closest('[data-module-grip]')||benchTool==='move')) {
+    const [x,y]=localPoint(event.clientX,event.clientY);
+    const id=module.dataset.module;
+    moduleDrag={pointer:event.pointerId,card:module,id,x,y,left:parseFloat(module.style.left),top:parseFloat(module.style.top),moved:false};
+    event.target.setPointerCapture(event.pointerId);
+    return;
+  }
   const card=event.target.closest('[data-part]');
   const grip=event.target.closest('[data-grip]');
   if (card && (grip || benchTool==='move'&&!event.target.closest('[data-edit]'))) {
@@ -704,6 +925,14 @@ ui.stage.addEventListener('pointerdown',event=>{
 ui.stage.addEventListener('pointermove',event=>{
   if (panGesture?.pointer===event.pointerId) {
     moveView(panGesture.origin.x+event.clientX-panGesture.x,panGesture.origin.y+event.clientY-panGesture.y);
+  } else if (moduleDrag?.pointer===event.pointerId) {
+    const [x,y]=localPoint(event.clientX,event.clientY);
+    const {card,left,top}=moduleDrag;
+    if(!moduleDrag.moved&&Math.hypot(x-moduleDrag.x,y-moduleDrag.y)<4)return;
+    moduleDrag.moved=true;
+    card.style.left=clamp(left+x-moduleDrag.x,8,ui.plane.clientWidth-card.offsetWidth-8)+'px';
+    card.style.top=clamp(top+y-moduleDrag.y,8,ui.plane.clientHeight-card.offsetHeight-8)+'px';
+    renderWires();
   } else if (drag?.pointer===event.pointerId) {
     const [x,y]=localPoint(event.clientX,event.clientY);
     if (!drag.moved && Math.hypot(x-drag.x,y-drag.y)<4) return;
@@ -723,6 +952,16 @@ function endPointer(event,canceled=false) {
     delete ui.stage.dataset.panning;
     suppressClick=!canceled;
     return;
+  }
+  if(moduleDrag?.pointer===event.pointerId) {
+    const {card,id,moved}=moduleDrag;
+    moduleDrag=null;
+    if(canceled) positionModule(card,[...ui['bench-modules'].children].indexOf(card));
+    else if(moved) {
+      project.moduleLayout??=Object.create(null);
+      project.moduleLayout[id]={x:parseFloat(card.style.left),y:parseFloat(card.style.top),angle:project.moduleLayout[id]?.angle??0};
+      suppressClick=true;
+    }
   }
   if (drag?.pointer===event.pointerId) {
     const {part,card,moved}=drag;
@@ -760,22 +999,36 @@ ui.stage.addEventListener('pointercancel',event=>endPointer(event,true));
 
 ui.preset.addEventListener('change',()=>{
   pickedPart=null;
+  pickedModule='';
   dropHint='';
   chooseBenchTool('wire');
   preset=ui.preset.value;
   project=prepareProject(preset);
   probes=defaults();
+  stimulus=newStimulus();
   if (preset==='pwm' || preset==='rc') probes.ch1=physicalId(PWM);
+  if (preset==='sensor')probes.ch1=profile.bindings.adc;
   ui.frequency.value=project.frequency;ui.duty.value=project.duty;
   clearChoice();
   selectTool(['pwm','rc'].includes(preset)?'scope':'dmm');
   renderComponents();
+  renderModules();
+  syncStimulus();
+  dock.open(preset,selectedBoard);
+  if(['sensor','gpio'].includes(preset))dock.show('code',false);
 });
-ui.power.addEventListener('click',()=>{project.power=!project.power;requestUpdate();});
+ui.power.addEventListener('click',()=>{project.power=!project.power;if(!project.power)dock.cancel('작업대 전원이 꺼져 실행을 멈췄습니다.');requestUpdate();});
 ui.undo.addEventListener('click',()=>{if (project.wires.length) removeWire(project.wires.length-1);});
 ui['add-part'].addEventListener('click',()=>{
-  if (project.parts.length>=8) return;
   const kind=ui['part-type'].value;
+  if(Object.hasOwn(benchModules,kind)) {
+    project.modules??=[];
+    if(!project.modules.includes(kind))project.modules.push(kind);
+    renderModules();
+    focusPort(modulePort(kind,benchModules[kind].ports[0]));
+    return;
+  }
+  if (project.parts.length>=8) return;
   const {symbol,initial}=PARTS[kind];
   let index=1;
   while (project.parts.some(part=>part.id===symbol+index)) index++;
@@ -785,10 +1038,19 @@ ui['add-part'].addEventListener('click',()=>{
     if (!project.parts.some(part=>Math.abs(x-part.x)<17&&Math.abs(y-part.y)<13)) break;
   }
   project.parts.push({id:symbol+index,kind,value:initial,x,y});
-  ui['add-part'].disabled=project.parts.length>=8;
+  syncPartsButton();
   renderComponents();
 });
+ui['part-type'].onchange=()=>syncPartsButton();
+function syncPartsButton() {
+  const kind=ui['part-type'].value;
+  ui['add-part'].disabled=Object.hasOwn(benchModules,kind) ? project.modules?.includes(kind) : project.parts.length>=8;
+}
 ui['cancel-part'].addEventListener('click',()=>ui['part-edit'].close());
+ui['rotate-part'].onclick=()=>{
+  rotatePart(editing);
+  ui['part-edit'].close();
+};
 ui['unmount-part'].addEventListener('click',()=>{
   delete editing.holes;
   delete editing.onCanvas;
@@ -799,12 +1061,13 @@ ui['part-form'].addEventListener('submit',event=>{
   event.preventDefault();
   editing.value=ui['part-value'].valueAsNumber;
   editing.scale=ui['part-scale'].valueAsNumber;
+  if(editing.kind==='led')editing.color=ui['part-color'].value;
   ui['part-edit'].close();
   renderComponents();
 });
 ui['remove-part'].addEventListener('click',()=>{
   clearComponent(editing);
-  ui['add-part'].disabled=false;
+  syncPartsButton();
   ui['part-edit'].close();
   renderComponents();
 });
@@ -851,8 +1114,10 @@ function renderPinmap() {
   const candidates=query ? Object.values(profile.pins).filter(pin=>[pin.id,pin.name,pin.net].some(entry=>entry.toUpperCase().includes(query))) :
     profile.headers[ui['header-choice'].value];
   const configuring=pinPickerMode==='gpio';
+  const examining=pinPickerMode==='inspect';
   const pins=configuring ? candidates.filter(pin=>pinMode(project,pin.id)) : candidates;
   ui['pinmap-mode'].textContent=configuring ? '입력이나 출력으로 설정할 GPIO를 고르세요.' :
+    examining?'핀을 선택하면 화면에 헤더 번호와 코딩용 이름이 표시됩니다.':
     activeProbe ? probeLabels[activeProbe]+'를 꽂을 핀을 선택하세요.' :
     firstPin ? name(firstPin)+'에 연결할 핀을 선택하세요.' : '핀을 누르면 배선을 시작합니다. 배선 가능 표시가 있는 핀에 프로브를 꽂을 수도 있습니다.';
   ui['pinmap-list'].replaceChildren(...pins.map(pin=>{
@@ -869,6 +1134,7 @@ function renderPinmap() {
     choice.append(label, text, kind);
     choice.onclick=()=>{
       if(configuring){selectGpio(pin.id);return;}
+      if(examining){inspectPad(pin.id);ui.pinmap.close();focusPort(pin.id);return;}
       choosePin(pin.id);
       if (node) ui.pinmap.close();
       else ui['pinmap-mode'].textContent=ui['pad-detail'].textContent;
@@ -920,11 +1186,19 @@ for (const [key,setup] of [['help',null],['options',renderConnectionList]]) {
   byId(key+'-open').addEventListener('click',()=>{setup?.();byId(key).showModal();});
 }
 document.addEventListener('keydown',event=>{
+  const wire=event.target.closest?.('[data-wire]');
+  if(benchTool==='delete'&&wire&&['Enter',' '].includes(event.key)) {
+    event.preventDefault();
+    removeWire(Number(wire.dataset.wire));
+    ui.stage.focus();
+    return;
+  }
   if (event.key==='Escape') {
     if (document.querySelector('dialog[open]')) return;
     if (desk.classList.contains('is-expanded') && !document.fullscreenElement) setExpanded(false);
     clearChoice();
     pickedPart=null;
+    pickedModule='';
     dropHint='';
     chooseBenchTool(benchTool);
   }
@@ -987,7 +1261,6 @@ ui.fullscreen.addEventListener('click',async()=>{
   setExpanded(true);
 });
 
-ui.preset.addEventListener('change',()=>{ui['add-part'].disabled=false;});
 function setGeometry(keepCenter=true) {
   const stage=ui.stage;
   const width=stage.clientWidth, viewportHeight=stage.clientHeight;
@@ -1000,26 +1273,33 @@ function setGeometry(keepCenter=true) {
   const narrow=width<570;
   const boardWidth=Math.min(narrow?width*.83*boardRatio:width*.29,233,355*boardRatio)*boardScale;
   const boardHeight=boardWidth/boardRatio;
+  const moduleCount=project.modules?.length??0;
+  const topArea=moduleCount&&!narrow?Math.min(viewportHeight,Math.max(416,boardHeight+30)):viewportHeight;
   const boardLeft=narrow?Math.max(7,(width-boardHeight)/2):Math.max(14,width*.045);
   const gap=Math.max(16,width*.043);
   const pitch=clamp((width-(narrow?0:boardLeft+boardWidth+gap)-18)/32,6,narrow?10:11.5);
   const breadWidth=pitch*32;
   const breadHeight=pitch*19.1;
   const breadLeft=narrow?(width-breadWidth)/2:boardLeft+boardWidth+gap+Math.max(0,(width-boardLeft-boardWidth-gap-breadWidth-18)/2);
-  const breadTop=narrow?boardWidth+34:Math.max(24,(viewportHeight-breadHeight-134)/2);
-  const height=Math.max(viewportHeight,Math.ceil(narrow?boardWidth+30:boardHeight+30),Math.ceil(breadTop+breadHeight+122));
+  const breadTop=narrow?boardWidth+34:Math.max(24,(topArea-breadHeight-134)/2);
+  const baseHeight=Math.max(topArea,Math.ceil(narrow?boardWidth+30:boardHeight+30),Math.ceil(breadTop+breadHeight+122));
+  const moduleColumns=Math.max(1,Math.floor(width/158));
+  const moduleWidth=Math.min(188,(width-24-8*(moduleColumns-1))/moduleColumns);
+  const moduleTop=baseHeight+12;
+  const height=Math.max(viewportHeight,moduleCount?moduleTop+Math.ceil(moduleCount/moduleColumns)*104+9:baseHeight);
   const sceneWidth=Math.max(width,Math.ceil(narrow?boardLeft+boardHeight+12:breadLeft+breadWidth+12));
-  benchLayout={tray:{x:breadLeft+32,y:breadTop+breadHeight+31,width:breadWidth-64,height:69},partSpan:clamp(pitch*3.3,31,43)};
+  benchLayout={tray:{x:breadLeft+32,y:breadTop+breadHeight+31,width:breadWidth-64,height:69},partSpan:clamp(pitch*3.3,31,43),moduleTop,moduleWidth,moduleColumns};
   Object.assign(ui['zoom-extent'].style,{width:Math.ceil(sceneWidth*zoom)+'px',height:Math.ceil(height*zoom)+'px'});
   Object.assign(ui['zoom-layer'].style,{width:sceneWidth+'px',height:height+'px',transform:'scale('+zoom+')'});
   ui.plane.style.setProperty('--board-width',boardWidth+'px');
   ui.plane.style.setProperty('--board-left',boardLeft+'px');
-  ui.plane.style.setProperty('--board-top',(narrow?boardWidth+14:Math.max(14,(height-boardHeight)/2))+'px');
+  ui.plane.style.setProperty('--board-top',(narrow?boardWidth+14:Math.max(14,(baseHeight-boardHeight)/2))+'px');
   ui.plane.style.setProperty('--board-angle',narrow?'-90deg':'0deg');
   ui.plane.style.setProperty('--parts-scale',+ui['parts-size'].value/100);
   Object.assign(ui.breadboard.style,{left:breadLeft+'px',top:breadTop+'px'});
   ui.breadboard.style.setProperty('--pitch',pitch+'px');
   for (const card of ui.components.children) positionPart(project.parts.find(part=>part.id===card.dataset.part),card);
+  for(const [index,card] of [...ui['bench-modules'].children].entries())positionModule(card,index);
   setPan(viewOffset.x,viewOffset.y);
   stage.dataset.zoom=zoom;
   if(keepCenter && zoom!==previous) stage.scrollTo(centerX*zoom-width/2,centerY*zoom-viewportHeight/2);
@@ -1068,6 +1348,10 @@ ui['reset-size'].addEventListener('click',()=>{
 new ResizeObserver(()=>{setGeometry(false);drawScope();}).observe(ui.stage);
 new ResizeObserver(drawScope).observe(ui['scope-chart']);
 if(!profile.bindings.pwm) ui.preset.value='led';
+ui['bench-module-options'].replaceChildren(...Object.entries(benchModules).map(([id,info])=>new Option(info.name,id)));
 renderBreadboard();
 renderBoard();
 renderComponents();
+renderModules();
+syncStimulus();
+dock.open(preset,selectedBoard);

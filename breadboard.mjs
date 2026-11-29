@@ -27,10 +27,14 @@ export function holeLabel(id) {
   return rail ? (row[0]==='t'?'위쪽':'아래쪽')+' '+(row[1]==='p'?'+':'−')+' 레일 '+column : row.toUpperCase()+column;
 }
 
-export function footprint(kind, anchor) {
+export function footprint(kind, anchor, angle=0) {
   const hole = readHole(anchor);
   if (!hole || hole.rail) return null;
-  const end = hole.column+(kind==='resistor'?3:1);
-  if (end>terminalColumns) return null;
-  return [anchor,holeId(hole.row,end)];
+  const span=kind==='resistor'?3:1;
+  const direction=((angle%360)+360)%360;
+  const rows='abcde fghij';
+  const row=rows[rows.indexOf(hole.row)+(direction===90?span:direction===270?-span:0)];
+  const column=hole.column+(direction===0?span:direction===180?-span:0);
+  if (!row||row===' '||column<1||column>terminalColumns) return null;
+  return [anchor,holeId(row,column)];
 }

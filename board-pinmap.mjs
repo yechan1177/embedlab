@@ -1,4 +1,4 @@
-export const PINMAP_SOURCE = 'https://www.st.com/resource/en/user_manual/dm00499160-stm32h7-nucleo-144-boards-mb1364-stmicroelectronics.pdf';
+export const PINMAP_SOURCE = 'https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-boards-mb1364-stmicroelectronics.pdf';
 
 // UM2407 Rev 6, Tables 18–22. The label precedes the MCU/default net when it differs.
 const headers = {

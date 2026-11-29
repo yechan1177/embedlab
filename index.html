@@ -7,7 +7,7 @@
 <title>EmbedLab · 회로 실습실</title>
 <meta name="description" content="브라우저에서 STM32 보드에 회로를 배선하고 멀티미터와 오실로스코프로 측정하는 실습실.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./circuit-studio.css?v=24">
+<link rel="stylesheet" href="./circuit-studio.css?v=25">
 <link rel="stylesheet" href="./nucleo-board.css?v=23">
 </head>
 <body>
@@ -37,19 +37,22 @@
         <label class="compact" for="bench-board">보드</label><select id="bench-board" aria-label="작업대 보드"></select>
         <button type="button" id="add-board">핀맵 가져오기</button>
         <input id="bench-board-file" type="file" accept=".json,application/json" hidden>
-        <a href="./firmware-ide.html" class="firmware-link">펌웨어 IDE</a>
+        <button type="button" id="show-pad-labels" aria-pressed="false">핀 번호 표시</button>
+        <a href="./firmware-ide.html" class="firmware-link">실물 펌웨어 빌드</a>
       </div>
       <div class="toolbar">
-        <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="breadboard">빵판 LED</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
-        <label class="compact">부품 <select id="part-type"><option value="resistor">저항</option><option value="led">LED</option><option value="capacitor">커패시터</option></select></label>
+        <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="breadboard">빵판 LED</option><option value="gpio">코드로 LED 제어</option><option value="sensor">최종 프로젝트 · 작업자 안전</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
+        <label class="compact">부품 <select id="part-type"><optgroup label="기본 부품"><option value="resistor">저항</option><option value="led">LED</option><option value="capacitor">커패시터</option></optgroup><optgroup label="센서·출력" id="bench-module-options"></optgroup></select></label>
         <button type="button" id="add-part">＋ 추가</button>
         <button type="button" id="undo" title="마지막에 연결한 전선 빼기">마지막 전선 빼기</button>
       </div>
       <div class="view-toolbar" aria-label="작업대 크기 조절">
         <div class="bench-tools" role="group" aria-label="작업 도구">
           <button type="button" data-bench-tool="wire" aria-pressed="true">배선·측정</button>
+          <button type="button" data-bench-tool="delete" aria-pressed="false">전선 삭제</button>
           <button type="button" data-bench-tool="pan" aria-pressed="false" title="드래그해서 화면 이동 (Space + 드래그)">손 도구</button>
           <button type="button" data-bench-tool="move" aria-pressed="false">부품 이동</button>
+          <button type="button" id="rotate-picked" disabled>90° 회전</button>
         </div>
         <div class="zoom-controls">
         <button type="button" id="zoom-out" aria-label="화면 축소">−</button>
@@ -64,17 +67,17 @@
         </div></details>
       </div>
       <div class="stage" id="stage" tabindex="0" role="region" aria-label="회로 작업 영역" data-tool="wire">
-        <div class="zoom-extent" id="zoom-extent"><div class="zoom-layer" id="zoom-layer"><div class="plane"  id="plane"><svg class="wires" id="wires" aria-hidden="true"></svg>
+        <div class="zoom-extent" id="zoom-extent"><div class="zoom-layer" id="zoom-layer"><div class="plane"  id="plane"><svg class="wires" id="wires" aria-label="회로 전선"></svg>
         <div class="board nucleo-board" aria-label="NUCLEO-H743ZI2 보드 상면">
           <img class="pcb-image" src="./nucleo-h743zi2-pcb.svg" alt="" draggable="false">
           <div class="pad-overlay" id="board-pins"></div>
         </div>
         <div id="breadboard" class="breadboard" role="group" aria-label="빵판 400홀"></div>
-        <div id="components"></div></div></div></div>
+        <div id="components"></div><div id="bench-modules"></div></div></div></div>
       </div>
       <div class="stage-footer">
         <span id="connection-count">전선 2개</span>
-        <div><button type="button" class="text-button" id="options-open">연결 목록</button></div>
+        <div><button type="button" class="text-button" id="show-modules" hidden>센서 위치</button><button type="button" class="text-button" id="options-open">전선 목록</button></div>
       </div>
       <div class="pin-actions">
         <span>자주 쓰는 핀</span>
@@ -84,8 +87,16 @@
       </div>
       <p id="board-message" class="pad-detail" role="status" hidden></p>
       <p id="pad-detail" class="pad-detail" role="status">표시된 핀을 눌러 배선하거나 프로브를 연결하세요.</p>
+      <div class="pin-code-actions" id="pin-code-actions" hidden><span>코드 이름 <code id="pin-code"></code></span><button type="button" id="pin-insert">코드에 넣기</button></div>
     </section>
-    <aside class="panel instruments" aria-labelledby="instrument-title">
+    <div class="bench-side" id="bench-side">
+    <nav class="bench-tabs" aria-label="실습 도구">
+      <button type="button" data-bench-panel="meter" aria-pressed="true">계측기</button>
+      <button type="button" data-bench-panel="code" aria-pressed="false">코드</button>
+      <button type="button" data-bench-panel="debug" aria-pressed="false">디버깅</button>
+      <button type="button" data-bench-panel="ai" aria-pressed="false">AI 코딩</button>
+    </nav>
+    <aside class="panel instruments" id="bench-meter" aria-labelledby="instrument-title">
       <div class="panel-heading"><div><h2 id="instrument-title">계측기</h2><p>측정선(프로브)을 선택하고, 측정할 핀에 연결합니다.</p></div></div>
       <div class="instrument-switch" role="group" aria-label="계측기 선택">
         <button type="button" data-meter="dmm" aria-pressed="true">멀티미터</button>
@@ -115,6 +126,55 @@
         <p class="instrument-note" id="scope-note"></p>
       </section>
     </aside>
+    <section class="panel bench-dock" id="bench-code" aria-labelledby="bench-code-title" hidden>
+      <h2 id="bench-code-title">가상 보드 코드</h2>
+      <p>보드에 적힌 MCU 이름이나 헤더 번호를 코드에서 사용합니다.</p>
+      <div class="dock-actions"><button type="button" class="bench-primary" id="run-sketch">실행</button><button type="button" id="stop-sketch" disabled>정지</button><button type="button" id="debug-sketch">줄 단위 실행</button><button type="button" id="code-pins">핀 찾기</button><button type="button" id="sensor-sketch" hidden>안전 모니터링 코드</button></div>
+      <label class="sr-only" for="sketch-source">가상 보드 코드</label>
+      <textarea id="sketch-source" rows="16" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="off"></textarea>
+      <p id="sketch-status" role="status">코드를 실행하면 작업대의 GPIO가 바뀝니다.</p>
+      <details class="code-help"><summary>지원 코드와 센서 함수</summary><p><code>setup(), loop(), pinMode(), digitalWrite(), digitalRead(), analogRead(), analogWrite(), delay(), millis(), Serial.println()</code></p><p><code>PE11</code>, <code>D5</code>, <code>"CN10.6"</code>처럼 핀을 지정합니다. 예제의 <code>hw.*</code>는 가상 센서용 함수입니다. 실제 보드용 C++은 실물 펌웨어 빌드에서 다룹니다.</p></details>
+    </section>
+    <section class="panel bench-dock" id="bench-debug" aria-labelledby="bench-debug-title" hidden>
+      <h2 id="bench-debug-title">디버깅</h2>
+      <div class="dock-actions"><button type="button" id="step-sketch">다음 줄</button><button type="button" id="continue-sketch">끝까지 실행</button><button type="button" id="debug-check">회로 검사</button><button type="button" id="debug-source" hidden>코드 줄 보기</button></div>
+      <p id="debug-status" role="status">회로를 검사하거나 코드에서 줄 단위 실행을 시작하세요.</p>
+      <pre id="debug-line" hidden></pre>
+      <ul id="debug-diagnostics" class="debug-diagnostics"></ul>
+      <details open><summary>시리얼 출력</summary><pre id="sketch-serial" tabindex="0">출력 없음</pre></details>
+      <details><summary>변수와 핀 상태</summary><pre id="sketch-variables" tabindex="0">실행 전</pre></details>
+      <details><summary>배선 사진·파형 증거</summary>
+        <input id="debug-image" type="file" accept="image/png,image/jpeg,image/webp" aria-label="배선 사진 또는 파형 이미지">
+        <div class="dock-actions"><button type="button" id="debug-use-scope">오실로스코프 파형 첨부</button><button type="button" id="debug-ai" hidden>이미지와 로그로 AI 진단</button></div>
+        <p id="debug-image-status" role="status"></p>
+        <img id="debug-image-preview" alt="첨부한 배선 또는 파형의 증거 이미지" hidden>
+      </details>
+    </section>
+    <section class="panel bench-dock" id="bench-ai" aria-labelledby="bench-ai-title" hidden>
+      <h2 id="bench-ai-title">AI 코딩</h2>
+      <p>현재 핀 배치, 배선, 코드와 검사 결과를 바탕으로 코드를 제안합니다.</p>
+      <label for="bench-ai-request">무엇을 만들거나 고칠까요?</label><textarea id="bench-ai-request" rows="3" maxlength="1200" placeholder="예: 경고 상태일 때 황색 LED를 0.5초 간격으로 켜 줘"></textarea>
+      <p id="bench-ai-evidence" hidden></p>
+      <label class="sensor-scenario">모델 <select id="bench-ai-provider"><option value="chrome">Chrome 내장 모델</option><option value="local">이 PC의 llama.cpp</option></select></label>
+      <div class="dock-actions"><button type="button" class="bench-primary" id="bench-ai-run">AI에 요청</button><button type="button" id="bench-ai-copy">프롬프트 복사</button></div>
+      <p id="bench-ai-status" role="status">사용 가능한 Chrome 내장 모델로 실행합니다.</p>
+      <label id="bench-ai-label" for="bench-ai-answer" hidden>AI 제안 또는 붙여넣은 코드</label>
+      <textarea id="bench-ai-answer" rows="7" spellcheck="false" hidden></textarea>
+      <div class="dock-actions"><button type="button" id="bench-ai-paste">외부 AI 답변 붙여넣기</button><button type="button" id="bench-ai-apply" hidden>검사 후 편집기에 넣기</button></div>
+    </section>
+    <section class="panel bench-dock sensor-controls" id="bench-sensor-controls" aria-labelledby="bench-sensor-title" hidden>
+      <h2 id="bench-sensor-title">센서 입력</h2>
+      <label class="sensor-scenario">테스트 상황 <select id="bench-scenario"><option value="normal">정상</option><option value="danger">작업자 근접</option><option value="stale">영상 지연</option><option value="staleDanger">영상 지연 + 근접</option><option value="heat">온도 상승</option><option value="impact">큰 충격음</option></select></label>
+      <div class="sensor-inputs">
+        <label>거리 (cm)<input id="bench-distance" type="number" min="20" max="500" step="1" value="350"></label>
+        <label>음향 입력 (0–1)<input id="bench-sound" type="number" min="0" max="1" step=".01" value=".22"></label>
+        <label>온도 (°C)<input id="bench-temperature" type="number" min="0" max="60" step="1" value="26"></label>
+        <label>영상 나이 (ms)<input id="bench-vision-age" type="number" min="-10000" max="10000" step="1" value="200"></label>
+      </div>
+      <label><input id="bench-person" type="checkbox"> 영상에 작업자 있음</label>
+      <p id="bench-sensor-state" role="status"></p>
+    </section>
+    </div>
   </div>
   <footer>브라우저에서 실행하는 가상 회로 실습입니다.</footer>
 </main>
@@ -140,13 +200,15 @@
   </fieldset>
   <p class="pin-references"><a id="pinmap-source" target="_blank" rel="noopener">제조사 핀맵</a><a id="schematic-link" href="https://www.st.com/resource/en/schematic_pack/mb1364-h743zi-c01_schematic.pdf" target="_blank" rel="noopener">MB1364 회로도</a></p>
 </dialog>
-<dialog id="options" aria-labelledby="options-title"><form method="dialog"><div class="dialog-heading"><h2 id="options-title">연결 목록</h2><button aria-label="닫기">✕</button></div></form>
+<dialog id="options" aria-labelledby="options-title"><form method="dialog"><div class="dialog-heading"><h2 id="options-title">전선 목록</h2><button aria-label="닫기">✕</button></div></form>
 
   <h3>전선</h3><div class="connection-list" id="connection-list"></div>
 </dialog>
 <dialog id="part-edit" aria-labelledby="part-title"><form id="part-form"><div class="dialog-heading"><h2 id="part-title">부품 설정</h2><button type="button" id="cancel-part" aria-label="닫기">✕</button></div>
-  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label><div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="button" id="unmount-part" hidden>빵판에서 빼기</button><button type="submit" class="primary">적용</button></div></form>
+  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label>
+  <label id="part-color-control" hidden>LED 색 <select id="part-color"><option value="red">빨강</option><option value="yellow">노랑</option><option value="green">초록</option></select></label>
+  <div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="button" id="unmount-part" hidden>빵판에서 빼기</button><button type="button" id="rotate-part">90° 회전</button><button type="submit" class="primary">적용</button></div></form>
 </dialog>
-<script type="module" src="./circuit-studio.mjs?v=24"></script>
+<script type="module" src="./circuit-studio.mjs?v=25"></script>
 </body>
 </html>

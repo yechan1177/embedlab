@@ -2,7 +2,7 @@ import {HEADERS,PINS,PINMAP_SOURCE} from './board-pinmap.mjs';
 
 export const SIGNAL_ROLES={ '3V3':'power',GND:'ground',PB8:'scl',PB9:'sda',PA3:'adc',PD6:'uartRx' };
 const roles=Object.values(SIGNAL_ROLES);
-const f446Source='https://www.st.com/resource/en/user_manual/DM00105823-.pdf';
+const f446Source='https://www.st.com/resource/en/user_manual/DM00105823.pdf';
 const f446Headers={
   CN5:'D8/PA9 D9/PC7 D10/PB6 D11/PA7 D12/PA6 D13/PA5 GND AREF D14/PB9 D15/PB8',
   CN6:'NC IOREF NRST 3V3 5V GND GND VIN',

@@ -1,0 +1,376 @@
+import {compileCircuit} from './circuit-sketch.mjs';
+import {benchModules,benchSensors,gpioExample,sensorExample} from './circuit-modules.mjs';
+import {pinMode} from './circuit-engine.mjs?v=25';
+
+export const stateNames={NORMAL:'정상',WARNING:'주의',DANGER:'위험',DEGRADED:'일부 센서 점검',FAULT:'거리 센서 오류'};
+
+export function mountCircuitDock({ui,context,update,openPins,describe,focusPort}) {
+  const edit=ui['sketch-source'];
+  let result=null,index=-1,timer=null,running=false,boardKey='',debugLine=0;
+  let image=null,imageUrl='',aiIntent='code';
+  const tabs=[...document.querySelectorAll('[data-bench-panel]')];
+  function show(panel,scroll=true) {
+    for(const tab of tabs) {
+      const selected=tab.dataset.benchPanel===panel;
+      tab.setAttribute('aria-pressed',String(selected));
+      ui['bench-'+tab.dataset.benchPanel].hidden=!selected;
+    }
+    if(scroll)ui['bench-side'].scrollIntoView({block:'nearest'});
+  }
+  for(const tab of tabs)tab.onclick=()=>{
+    if(tab.dataset.benchPanel==='ai')setAIIntent('code');
+    show(tab.dataset.benchPanel);
+  };
+  ui['code-pins'].onclick=openPins;
+  ui['sensor-sketch'].onclick=()=>{
+    edit.value=sensorExample(context().project.profile);
+    edit.dispatchEvent(new Event('input'));
+  };
+
+  function cancel(message='실행을 정지했습니다. 마지막 출력이 유지됩니다.') {
+    if(timer!==null)clearTimeout(timer);
+    timer=null;
+    running=false;
+    ui['run-sketch'].disabled=false;
+    ui['stop-sketch'].disabled=true;
+    if(message)ui['sketch-status'].textContent=message;
+  }
+
+  function open(preset,key) {
+    cancel('');
+    result=null;index=-1;boardKey=key;
+    showStep(null);
+    ui['debug-status'].textContent='회로를 검사하거나 코드에서 줄 단위 실행을 시작하세요.';
+    ui['debug-diagnostics'].replaceChildren();
+    ui['sketch-status'].textContent='코드를 실행하면 작업대의 GPIO가 바뀝니다.';
+    setImage(null);
+    const {project}=context();
+    if(preset==='sensor')edit.value=sensorExample(project.profile);
+    else if(preset==='gpio')edit.value=gpioExample(project.profile);
+    else {
+      let saved;
+      try{saved=localStorage.getItem('embedlab-sketch-'+key);}catch{}
+      edit.value=saved || gpioExample(project.profile);
+    }
+  }
+
+  function insertPin(code) {
+    show('code');
+    const start=edit.selectionStart,end=edit.selectionEnd;
+    edit.setRangeText(code,start,end,'end');
+    edit.dispatchEvent(new Event('input'));
+    edit.focus();
+  }
+
+  function collect(resume) {
+    const {project,stimulus}=context();
+    return compileCircuit(edit.value,project,stimulus,resume);
+  }
+  function apply(snapshot) {
+    const {project}=context();
+    if(!snapshot?.gpio)return;
+    const keys=new Set([...Object.keys(project.gpio),...Object.keys(snapshot.gpio)]);
+    if([...keys].some(key=>project.gpio[key]!==snapshot.gpio[key])||project.duty!==snapshot.duty) {
+      project.gpio={...snapshot.gpio};
+      project.duty=snapshot.duty;
+      ui.duty.value=snapshot.duty;
+      update();
+    }
+  }
+
+  function showStep(snapshot) {
+    debugLine=snapshot?.line??0;
+    const source=edit.value.split('\n')[debugLine-1]??'';
+    ui['debug-source'].hidden=!debugLine;
+    ui['debug-line'].hidden=!debugLine;
+    if(debugLine)ui['debug-line'].textContent=debugLine+'행  '+source.trim();
+    ui['sketch-serial'].textContent=snapshot?.logs?.slice(-30).join('\n')||'출력 없음';
+    const {project}=context();
+    const modes=new Set(Object.keys(snapshot?.gpio??{}));
+    const outputPins=new Map();
+    for(const pin of Object.values(project.profile.pins)) {
+      const mode=pinMode(project,pin.id);
+      if(mode&&mode!=='input')outputPins.set(pin.net,mode.toUpperCase());
+    }
+    const vars=Object.entries(snapshot?.variables??{}).map(([key,value])=>key+' = '+String(value));
+    const values=debugLine ? [...vars,...Array.from(outputPins,([pin,mode])=>pin+' '+mode)] : [];
+    ui['sketch-variables'].textContent=values.join('\n')||'실행 전';
+  }
+
+  function checks(observed=result) {
+    const {project,stimulus}=context();
+    const list=ui['debug-diagnostics'];
+    const notes=[];
+    function append(title,text,action) {
+      const row=document.createElement('li');
+      const label=document.createElement('strong');
+      label.textContent=title;
+      const line=document.createElement('span');
+      line.textContent=text;
+      row.append(label,line);
+      if(action) {
+        const button=document.createElement('button');
+        button.type='button';button.textContent='위치 보기';button.onclick=action;
+        row.append(button);
+      }
+      notes.push(row);
+    }
+    for(const error of observed?.diagnostics??[]) {
+      append(error.line+'행 · '+error.title,error.message,()=>jump(error.line));
+    }
+    if(!project.power)append('작업대 전원 꺼짐','전원을 켜고 회로를 다시 확인하세요.');
+    if(project.modules?.length) {
+      const hardware=benchSensors(project,stimulus);
+      for(const link of hardware.connections.filter(item=>item.present&&!item.matches)) {
+        const pin=link.actual?describe(link.actual):'미연결';
+        append(describe(link.id),pin+' → '+(link.expected?describe(link.expected):'핀맵에서 설계 핀 지정'),()=>focusPort(link.id));
+      }
+      if(project.modules.includes('pi')&&!hardware.csi)append('카메라 CSI 경로 끊김','Camera Module 3의 CSI를 Raspberry Pi 5의 CSI에 연결하세요.',()=>focusPort('module.pi.CSI'));
+      if(hardware.data.ready.camera&&!hardware.data.decision.visionFresh)append('영상 데이터 제외','영상 나이 '+stimulus.cameraAgeMs+' ms · 허용 범위 0–1500 ms');
+    }
+    const fault=ui.power.classList.contains('fault')?ui.power.innerText:'';
+    if(fault)append('전원 보호 작동',fault+' · 전선 목록에서 같은 경로에 묶인 출력과 전원을 확인하세요.');
+    if(!notes.length)append('검사 완료','현재 배선과 확인한 코드에서 오류가 발견되지 않았습니다.');
+    list.replaceChildren(...notes);
+  }
+
+  function jump(line) {
+    show('code');
+    const rows=edit.value.split('\n');
+    const start=rows.slice(0,line-1).reduce((sum,row)=>sum+row.length+1,0);
+    edit.focus();
+    edit.setSelectionRange(start,start+(rows[line-1]?.length??0));
+    edit.scrollTop=Math.max(0,(line-4)*20);
+  }
+  ui['debug-source'].onclick=()=>jump(debugLine);
+
+  function debugStart() {
+    cancel('');
+    result=collect();
+    index=-1;
+    show('debug');
+    checks();
+    showStep(null);
+    ui['debug-status'].textContent=result.trace.length?'다음 줄을 누르면 해당 줄의 출력이 회로에 적용됩니다.':'실행할 코드가 없습니다. 검사 결과를 확인하세요.';
+  }
+
+  function next(all=false) {
+    if(running||!result)debugStart();
+    if(index+1>=result.trace.length)return;
+    index=all?result.trace.length-1:index+1;
+    const snapshot=result.trace[index];
+    apply(snapshot);
+    showStep(snapshot);
+    const state=snapshot.logs.at(-1);
+    ui['debug-status'].textContent=index+1===result.trace.length ?
+      (result.completed?'실행 완료':'오류가 발생하기 전까지 실행했습니다.') : snapshot.line+'행 실행 · '+snapshot.time+' ms';
+    if(stateNames[state])ui['debug-status'].textContent+=' · '+stateNames[state];
+  }
+
+  function start() {
+    cancel('');
+    result=collect();
+    index=-1;
+    checks();
+    if(!result.completed) {
+      show('debug');
+      ui['debug-status'].textContent='실행이 중단되었습니다. 아래 오류 위치를 확인하세요.';
+      ui['sketch-status'].textContent='코드 오류로 실행하지 못했습니다.';
+      return;
+    }
+    running=true;
+    ui['run-sketch'].disabled=true;ui['stop-sketch'].disabled=false;
+    ui['sketch-status'].textContent=result.hasLoop?'실행 중 · loop() 반복':'코드 실행 중';
+    play();
+  }
+
+  function play() {
+    if(!running)return;
+    const time=result.trace[index+1]?.time;
+    while(index+1<result.trace.length&&result.trace[index+1].time===time)index++;
+    const snapshot=result.trace[index];
+    apply(snapshot);
+    showStep(snapshot);
+    const state=snapshot?.logs.at(-1);
+    ui['debug-status'].textContent=stateNames[state]?'코드 출력 · '+stateNames[state]:'실행 중';
+    if(index+1<result.trace.length) {
+      timer=setTimeout(play,result.trace[index+1].time-time);
+      return;
+    }
+    if(!result.hasLoop) {cancel('실행 완료 · 작업대에서 핀과 출력을 확인하세요.');return;}
+    timer=setTimeout(()=>{
+      const previous=result;
+      result=collect(previous);
+      index=-1;
+      if(!result.completed) {cancel('실행 중 오류가 발생했습니다.');show('debug');checks();return;}
+      play();
+    },Math.max(0,40-result.time));
+  }
+
+  ui['run-sketch'].onclick=start;
+  ui['stop-sketch'].onclick=()=>cancel();
+  ui['debug-sketch'].onclick=debugStart;
+  ui['step-sketch'].onclick=()=>next();
+  ui['continue-sketch'].onclick=()=>next(true);
+  ui['debug-check'].onclick=()=>{checks(collect());ui['debug-status'].textContent='현재 회로와 코드를 검사했습니다.';};
+  edit.oninput=()=>{
+    cancel('코드가 변경되었습니다. 실행을 눌러 적용하세요.');
+    result=null;
+    try{if(edit.value.length<=50000)localStorage.setItem('embedlab-sketch-'+boardKey,edit.value);}catch{}
+  };
+  edit.onkeydown=event=>{
+    if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();start();}
+  };
+  window.addEventListener('pagehide',()=>cancel(''));
+
+  function makePrompt() {
+    const {project}=context();
+    const pins=Object.values(project.profile.pins).filter(pin=>pinMode(project,pin.id))
+      .map(pin=>pin.id+'='+pin.name+'/'+pin.net);
+    const join=(a,b)=>describe(a)+' ↔ '+describe(b);
+    const execution=collect();
+    const errors=(execution.diagnostics??[]).slice(0,10).map(item=>item.line+'행 '+item.title+' '+item.message).join('\n');
+    const problems=project.modules?.length?benchSensors(project,context().stimulus).connections
+      .filter(link=>link.present&&!link.matches)
+      .map(link=>describe(link.id)+' observed='+String(link.actual)+' expected='+String(link.expected)).join('\n'):'';
+    return [
+      aiIntent==='diagnose'?
+        'Explain the likely fault in Korean using the attached image, measured evidence and the circuit graph. Separate observed data from hypotheses. Recommend one change and a measurable retest. Do not infer a connection from an unclear image.' :
+        'Write an EmbedLab virtual-board sketch. Return only the complete source code.',
+      'Use void setup()/loop(), int/float/bool/String, pinMode, digitalWrite, digitalRead, analogRead, analogWrite, delay, millis, Serial.println. Only the designated PWM and ADC pins provide those functions.',
+      'Bench-only API: hw.distance(0x29), hw.sound(ADC_GPIO), hw.temperature(0x76), hw.visionFresh(UART_RX_GPIO), hw.person(UART_RX_GPIO). Do not add libraries.',
+      'Board '+project.profile.name,
+      'ADC '+project.profile.bindings.adc+', PWM '+(project.profile.bindings.pwm??'none')+', UART RX '+project.profile.bindings.uartRx,
+      'GPIO '+pins.join(', '),
+      'Wires\n'+project.wires.slice(0,80).map(({a,b})=>join(a,b)).join('\n'),
+      'Check results\n'+errors,
+      'Detected wiring mismatches\n'+problems,
+      'Serial output\n'+(execution.logs??[]).slice(-12).join('\n'),
+      'Meter display: '+ui.reading.textContent+' '+ui['reading-unit'].textContent+' / '+ui['cursor-readout'].textContent,
+      'Current sketch\n'+edit.value.slice(0,9500),
+      'User request\n'+ui['bench-ai-request'].value.trim(),
+    ].join('\n\n');
+  }
+  const answer=ui['bench-ai-answer'];
+  function setAIIntent(intent) {
+    if(intent!==aiIntent) {
+      answer.value='';answer.hidden=true;ui['bench-ai-label'].hidden=true;ui['bench-ai-apply'].hidden=true;
+    }
+    aiIntent=intent;
+    ui['bench-ai-evidence'].hidden=intent!=='diagnose';
+    ui['bench-ai-evidence'].textContent=intent==='diagnose'?'첨부 이미지와 현재 배선·코드·시리얼 출력을 사용합니다.':'';
+  }
+
+  function setImage(file) {
+    if(imageUrl)URL.revokeObjectURL(imageUrl);
+    image=file;
+    imageUrl=file?URL.createObjectURL(file):'';
+    ui['debug-image-preview'].hidden=!image;
+    if(image)ui['debug-image-preview'].src=imageUrl;
+    else ui['debug-image-preview'].removeAttribute('src');
+    ui['debug-image-status'].textContent=image?(image.name??'오실로스코프 캡처')+' 첨부됨':'';
+    ui['debug-ai'].hidden=!image;
+  }
+  ui['debug-image'].onchange=()=>{
+    const file=ui['debug-image'].files[0];
+    ui['debug-image'].value='';
+    if(!file)return;
+    if(file.size>8_000_000||!['image/jpeg','image/png','image/webp'].includes(file.type)) {
+      ui['debug-image-status'].textContent='8MB 이하의 PNG, JPG, WebP를 선택하세요.';
+      return;
+    }
+    setImage(file);
+  };
+  ui['debug-use-scope'].onclick=()=>{
+    if(ui['scope-chart'].dataset.hasSamples!=='true') {
+      ui['debug-image-status'].textContent='오실로스코프에서 신호를 측정한 뒤 파형을 첨부하세요.';
+      return;
+    }
+    const scope=ui['scope-chart'];
+    const capture=document.createElement('canvas');
+    capture.width=scope.width;capture.height=scope.height;
+    const paint=capture.getContext('2d');
+    paint.fillStyle='#132638';
+    paint.fillRect(0,0,capture.width,capture.height);
+    paint.drawImage(scope,0,0);
+    capture.toBlob(blob=>{if(blob)setImage(blob);},'image/png');
+  };
+  ui['debug-ai'].onclick=()=>{
+    setAIIntent('diagnose');
+    ui['bench-ai-request'].value='첨부한 계측·배선 증거와 현재 회로 로그를 비교해 원인과 복구 시험을 알려 주세요.';
+    show('ai');
+  };
+  function showAnswer() {
+    answer.hidden=false;ui['bench-ai-label'].hidden=false;ui['bench-ai-apply'].hidden=aiIntent!=='code';
+  }
+  async function localInference(prompt,attachment,intent) {
+    const content=[{type:'text',text:prompt}];
+    if(attachment) {
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);
+        reader.readAsDataURL(attachment);
+      });
+      content.push({type:'image_url',image_url:{url:data}});
+    }
+    const response=await fetch('http://127.0.0.1:18081/v1/chat/completions',{
+      method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(90000),
+      body:JSON.stringify({model:'embedlab-vision',messages:[{role:'user',content}],temperature:.15,max_tokens:intent==='diagnose'?320:720}),
+    });
+    if(!response.ok)throw Error('로컬 모델 응답을 확인할 수 없습니다 (HTTP '+response.status+').');
+    const data=await response.json();
+    const text=data.choices?.[0]?.message?.content;
+    if(typeof text!=='string'||!text.trim())throw Error('로컬 모델이 답변을 반환하지 않았습니다.');
+    return text;
+  }
+  ui['bench-ai-paste'].onclick=()=>{showAnswer();answer.focus();};
+  ui['bench-ai-copy'].onclick=async()=>{
+    try{await navigator.clipboard.writeText(makePrompt());ui['bench-ai-status'].textContent='핀·회로·코드를 포함한 프롬프트를 복사했습니다.';}
+    catch{ui['bench-ai-status'].textContent='클립보드를 사용할 수 없습니다.';}
+  };
+  ui['bench-ai-run'].onclick=async()=>{
+    const status=ui['bench-ai-status'],trigger=ui['bench-ai-run'];
+    if(!ui['bench-ai-request'].value.trim()) {status.textContent='요청 내용을 입력하세요.';return;}
+    const local=ui['bench-ai-provider'].value==='local';
+    const model=globalThis.LanguageModel;
+    if(!local&&!model){status.textContent='이 브라우저에서 내장 AI를 사용할 수 없습니다. 로컬 모델 또는 프롬프트 복사를 사용하세요.';return;}
+    trigger.disabled=true;
+    let session;
+    try{
+      const attached=aiIntent==='diagnose'?image:null;
+      if(local) {
+        status.textContent='이 PC의 모델에서 분석하고 있습니다.';
+        answer.value=await localInference(makePrompt(),attached,aiIntent);
+      } else {
+        const modalities=attached?{expectedInputs:[{type:'text'},{type:'image'}]}:{};
+        if(await model.availability(modalities)==='unavailable')throw Error('기기에서 모델을 실행할 수 없습니다.');
+        status.textContent='기기에서 요청을 처리하고 있습니다.';
+        session=await model.create({...modalities,monitor(monitor){
+          monitor.addEventListener('downloadprogress',event=>{status.textContent='내장 모델 준비 중 · '+Math.round(event.loaded*100)+'%';});
+        }});
+        const prompt=makePrompt();
+        answer.value=await session.prompt(attached?[{role:'user',content:[{type:'text',value:prompt},{type:'image',value:attached}]}]:prompt);
+      }
+      showAnswer();
+      status.textContent=aiIntent==='diagnose'?'AI 진단을 받았습니다. 연결을 한 곳씩 바꾸고 결과를 재검증하세요.':'코드 제안을 받았습니다. 적용 전에 현재 회로로 검사할 수 있습니다.';
+    } catch(error) {
+      status.textContent=(local?'로컬 모델 연결을 확인하세요. ':'')+error.message+' 프롬프트 복사를 이용할 수 있습니다.';
+    }
+    finally {session?.destroy();trigger.disabled=false;}
+  };
+  ui['bench-ai-apply'].onclick=()=>{
+    const text=answer.value.trim();
+    const code=(text.match(/```[^\n]*\n([\s\S]+?)```/)?.[1]??text).trim();
+    const {project,stimulus}=context();
+    const validation=code ? compileCircuit(code,project,stimulus) : null;
+    if(!validation?.completed||!validation.trace.length) {
+      const error=validation?.diagnostics[0];
+      ui['bench-ai-status'].textContent=error ? error.line+'행 · '+error.message : '실행할 수 있는 코드가 없습니다.';
+      return;
+    }
+    edit.value=code;edit.dispatchEvent(new Event('input'));
+    show('code');
+    ui['sketch-status'].textContent='검사한 코드를 넣었습니다. 실행하면 회로에 적용됩니다.';
+  };
+  return {show,open,cancel,insertPin};
+}
