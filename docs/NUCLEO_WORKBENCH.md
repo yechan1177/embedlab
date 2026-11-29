@@ -24,7 +24,7 @@
 - **이 PC의 llama.cpp**를 쓰려면 텍스트·이미지를 지원하는 모델을 루프백 서버에서 실행합니다. 로컬 모델에는 같은 PC의 브라우저로 접근합니다. 공개 페이지와 로컬 서버를 처음 연결할 때 브라우저의 로컬 네트워크 접근 확인이 표시될 수 있습니다. [llama.cpp 서버](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
 
 ```powershell
-llama-server --host 127.0.0.1 --port 18081 --alias embedlab-vision -hf ggml-org/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M
+llama-server --host 127.0.0.1 --port 18081 --alias embedlab-vision -hf ggml-org/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M --cors-origins https://yechan1177.github.io --no-cors-credentials
 ```
 
 ## 보드 기준

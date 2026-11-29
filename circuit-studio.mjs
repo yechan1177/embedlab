@@ -957,6 +957,7 @@ function endPointer(event,canceled=false) {
     suppressClick=!canceled;
     return;
   }
+  if(!drag&&!moduleDrag&&!pinDrag)return;
   if(moduleDrag?.pointer===event.pointerId) {
     const {card,id,moved}=moduleDrag;
     moduleDrag=null;
