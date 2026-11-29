@@ -27,14 +27,18 @@ const faultLabel={
 };
 let inspectedPad='', gpioPad='', pinPickerMode='wire';
 function prepareProject(preset) {
-  if(preset==='sensor')return createSensorProject(profile).project;
+  if(preset==='sensor') {
+    const circuit=createSensorProject(profile).project;
+    if(profile.bindings.pwm)setPinMode(circuit,profile.bindings.pwm,'input');
+    return circuit;
+  }
   const circuit = createProject(preset==='gpio'?'pwm':preset);
   circuit.profile=profile;
   circuit.wires = circuit.wires.map(({a,b})=>({
     a:preset==='gpio'&&a===PWM&&!profile.bindings.pwm?profile.bindings.adc:physicalId(a),
     b:physicalId(b)
   }));
-  if(preset==='gpio'&&profile.bindings.pwm)setPinMode(circuit,profile.bindings.pwm,'input');
+  if(['blank','gpio'].includes(preset)&&profile.bindings.pwm)setPinMode(circuit,profile.bindings.pwm,'input');
   circuit.modules=[];
   circuit.moduleLayout=Object.create(null);
   return circuit;
