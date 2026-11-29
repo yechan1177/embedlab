@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1720">
+  <meta name="description" content="NUCLEO-H743ZI2와 센서의 가상 배선을 바꾸고 거리·소리·온도·영상을 조작해 신호와 경보를 추적하는 교육용 실습 도구.">
+  <title>하드웨어 실습 · EmbedLab</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./hardware-lab.css?v=12">
+  <link rel="stylesheet" href="./product.css?v=12">
+<link rel="stylesheet" href="./firmware-embed.css?v=12"><link rel="stylesheet" href="./serial-monitor.css?v=12"><link rel="stylesheet" href="./expansion.css?v=12"><link rel="stylesheet" href="./appearance.css?v=12"><script src="./appearance-init.js?v=12"></script></head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">W<span>·</span>S</span><span>HARDWARE LAB <small>과제 2 · 가상 배선 실습</small></span></div>
+    <nav><a href="./assignment2.html">센서 추적 설명</a><a href="./rtos-lab.html">RTOS 태스크 실습</a><a href="./index.html">설계 스튜디오</a></nav>
+  </header>
+  <main>
+    <section class="page-intro">
+      <div><p class="eyebrow">NUCLEO-H743ZI2 / MULTI-SENSOR WIRING</p><h1>핀을 연결하고, 센서 값을 바꿔보세요</h1><p>센서의 포트를 누른 뒤 보드 핀을 누르면 가상 전선이 연결됩니다. 다른 핀에 꽂거나 전원을 빼면 입력과 경보가 바로 달라집니다.</p></div>
+      <span class="sim-label">교육용 브라우저 시뮬레이션<br>실물 보드와 연결되지 않음</span>
+    </section>
+
+    <section class="firmware-entry"><strong>NUCLEO-H743ZI2 가상 실험실</strong><span>240개 헤더 위치를 찾아 센서를 연결하고 C++ 판단 코드를 실행합니다.</span><a href="./board-lab.html">가상 보드 열기 ↗</a></section><section class="firmware-entry"><strong>MCU 펌웨어 시뮬레이터</strong><span>Wokwi 지원 STM32 예제의 C/C++·회로·시리얼을 페이지 안에서 실행합니다. H743/F446 직접 지원과는 구분합니다.</span><a href="./development-studio.html?engine=wokwi">Wokwi 창 열기 ↗</a></section><section class="workbench" aria-labelledby="bench-title">
+      <div class="bench-toolbar">
+        <div class="bench-title"><span class="index">01 / 가상 배선 실습</span><h2 id="bench-title">보드 연결</h2><p id="wire-instruction" aria-live="polite">센서 포트를 선택한 뒤 보드의 목표 핀을 누르세요.</p></div>
+        <div class="bench-actions"><div class="wire-count"><strong id="wire-count">0 / 13</strong><span>올바른 연결</span></div><button id="auto-wire" type="button" class="primary">자동 연결</button><button id="clear-wires" type="button">전체 해제</button></div>
+      </div>
+      <div class="bench-layout" id="bench-layout">
+        <svg id="wire-layer" class="wire-layer" aria-hidden="true"></svg>
+        <div class="modules-area"><div class="area-caption">센서 · Pi 보조 모듈 <span>외형 이해용 개략도</span></div><div id="module-grid" class="module-grid"></div></div>
+        <div class="board-area"><div class="area-caption">NUCLEO-H743ZI2 <span>연결 핀은 UM2407 기준</span></div>
+          <div class="pcb" id="pcb">
+            <svg class="board-art" viewBox="0 0 620 552" role="img" aria-label="ST-LINK, STM32H743ZI2, 확장 헤더, Ethernet과 USB를 포함한 Nucleo 보드 개략도">
+              <defs><pattern id="pcb-grid" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#d2e0d6" stroke-width=".5"/></pattern></defs>
+              <rect x="27" y="11" width="566" height="530" rx="16" fill="#eff5ef" stroke="#a8bcb0" stroke-width="5"/>
+              <rect x="31" y="15" width="558" height="520" rx="13" fill="url(#pcb-grid)" opacity=".55"/>
+              <circle cx="54" cy="38" r="10" fill="#243037"/><circle cx="566" cy="38" r="10" fill="#243037"/><circle cx="54" cy="513" r="10" fill="#243037"/><circle cx="566" cy="513" r="10" fill="#243037"/>
+              <path d="M28 134H592" stroke="#a9bfb6" stroke-width="3" stroke-dasharray="9 7"/>
+              <rect x="227" y="12" width="166" height="33" rx="6" fill="#9aa8af" stroke="#5b6671" stroke-width="3"/><rect x="246" y="11" width="128" height="14" fill="#dce2e4"/>
+              <text x="310" y="70" text-anchor="middle" fill="#445a58" font-size="22" font-weight="700">ST-LINK / USB</text>
+              <rect x="248" y="79" width="122" height="42" rx="5" fill="#242e34"/><text x="309" y="106" text-anchor="middle" fill="#c5d5d2" font-size="15">STLINK-V3E</text>
+              <text x="310" y="160" text-anchor="middle" fill="#4f6660" font-size="22" font-weight="800">NUCLEO-H743ZI2</text>
+              <path d="M190 266H255M365 266H433M310 205V173M310 358V406" stroke="#8ab1a4" stroke-width="3" opacity=".65"/>
+              <rect x="244" y="215" width="132" height="132" rx="11" fill="#202c30" stroke="#4c6165" stroke-width="7"/><rect x="257" y="228" width="106" height="106" rx="4" fill="#303f40"/>
+              <text x="310" y="275" text-anchor="middle" fill="#d7e8e3" font-size="17" font-weight="800">STM32</text><text x="310" y="302" text-anchor="middle" fill="#9fb9b4" font-size="13">H743ZIT6</text>
+              <rect x="110" y="187" width="50" height="250" rx="7" fill="#222b32"/><rect x="458" y="187" width="50" height="250" rx="7" fill="#222b32"/>
+              <g fill="#b9c4c7"><circle cx="125" cy="206" r="4"/><circle cx="145" cy="206" r="4"/><circle cx="125" cy="230" r="4"/><circle cx="145" cy="230" r="4"/><circle cx="125" cy="254" r="4"/><circle cx="145" cy="254" r="4"/><circle cx="125" cy="278" r="4"/><circle cx="145" cy="278" r="4"/><circle cx="125" cy="302" r="4"/><circle cx="145" cy="302" r="4"/><circle cx="125" cy="326" r="4"/><circle cx="145" cy="326" r="4"/><circle cx="125" cy="350" r="4"/><circle cx="145" cy="350" r="4"/><circle cx="125" cy="374" r="4"/><circle cx="145" cy="374" r="4"/><circle cx="125" cy="398" r="4"/><circle cx="145" cy="398" r="4"/><circle cx="125" cy="422" r="4"/><circle cx="145" cy="422" r="4"/><circle cx="473" cy="206" r="4"/><circle cx="493" cy="206" r="4"/><circle cx="473" cy="230" r="4"/><circle cx="493" cy="230" r="4"/><circle cx="473" cy="254" r="4"/><circle cx="493" cy="254" r="4"/><circle cx="473" cy="278" r="4"/><circle cx="493" cy="278" r="4"/><circle cx="473" cy="302" r="4"/><circle cx="493" cy="302" r="4"/><circle cx="473" cy="326" r="4"/><circle cx="493" cy="326" r="4"/><circle cx="473" cy="350" r="4"/><circle cx="493" cy="350" r="4"/><circle cx="473" cy="374" r="4"/><circle cx="493" cy="374" r="4"/><circle cx="473" cy="398" r="4"/><circle cx="493" cy="398" r="4"/><circle cx="473" cy="422" r="4"/><circle cx="493" cy="422" r="4"/></g>
+              <text x="135" y="177" text-anchor="middle" fill="#334b4a" font-size="16" font-weight="700">CN7 / CN8</text><text x="483" y="177" text-anchor="middle" fill="#334b4a" font-size="16" font-weight="700">CN9 / CN10</text>
+              <rect x="254" y="450" width="112" height="76" rx="6" fill="#aab5b7" stroke="#6d7c7d" stroke-width="4"/><rect x="271" y="464" width="78" height="39" rx="3" fill="#647273"/><text x="310" y="514" text-anchor="middle" fill="#334341" font-size="12" font-weight="700">ETHERNET</text>
+              <rect x="397" y="473" width="68" height="39" rx="5" fill="#9eacaf" stroke="#6b777d" stroke-width="3"/><text x="431" y="496" text-anchor="middle" fill="#3c4b4e" font-size="11">USB OTG</text>
+              <circle id="board-led-green" class="board-led green" cx="209" cy="180" r="11"/><circle id="board-led-yellow" class="board-led yellow" cx="209" cy="211" r="11"/><circle id="board-led-red" class="board-led red" cx="209" cy="242" r="11"/>
+              <text x="181" y="184" text-anchor="end" fill="#50645e" font-size="11">LD1</text><text x="181" y="215" text-anchor="end" fill="#50645e" font-size="11">LD2</text><text x="181" y="246" text-anchor="end" fill="#50645e" font-size="11">LD3</text>
+            </svg>
+            <div class="pin-bank left"><span class="bank-label">전원 · I²C1 / CN7·CN8</span><div id="pin-bank-left"></div></div>
+            <div class="pin-bank right"><span class="bank-label">ADC · UART / CN9</span><div id="pin-bank-right"></div></div>
+            <div class="board-callout">보드 외형·헤더 위치는 설명용. 실물 핀 번호와 전압은 UM2407 및 모듈 회로도로 확인</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="control-section" aria-labelledby="control-title">
+      <div class="section-heading"><span class="index">02 / 센서 반응 조작</span><h2 id="control-title">센서 입력</h2></div>
+      <div id="preset-list" class="preset-list" role="group" aria-label="상황 예제"></div>
+      <div class="controls-grid">
+        <div class="distance-demo"><div class="scene-top"><strong>작업자와 거리 센서</strong><span id="scene-distance">350 cm</span></div><div class="scene-track"><div class="tof-emitter"><span>VL53L5CX</span><i></i></div><div class="beam"></div><div id="worker" class="worker" aria-hidden="true"><svg viewBox="0 0 42 78"><circle cx="21" cy="13" r="10" fill="currentColor"/><path d="M10 28Q21 24 32 28L36 51H27V74H17V51H6Z" fill="currentColor"/><path d="M11 30L2 52M31 30L40 52" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></svg></div></div><p>수치가 작아질수록 작업자가 ToF 센서에 가까워집니다.</p></div>
+        <div class="slider-list">
+          <label class="slider-control"><span><strong>거리</strong><output id="distance-output">350 cm</output></span><input id="distance" type="range" min="20" max="500" step="1" value="350"></label>
+          <label class="slider-control"><span><strong>소리 변화</strong><output id="sound-output">0.22</output></span><input id="sound" type="range" min="0" max="1" step="0.01" value="0.22"><small>AGC 파형의 정규화 특징량, dBA 아님</small></label>
+          <label class="slider-control"><span><strong>주변 온도</strong><output id="temperature-output">26 °C</output></span><input id="temperature" type="range" min="-10" max="60" step="1" value="26"></label>
+          <label class="slider-control"><span><strong>영상 패킷 수신 후</strong><output id="camera-age-output">200 ms</output></span><input id="camera-age" type="range" min="0" max="3000" step="50" value="200"><small>1500 ms 초과 시 영상 결과 제외</small></label>
+          <label class="toggle-control"><input id="person" type="checkbox"><span>카메라가 사람을 감지함</span></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="result-section" aria-labelledby="result-title">
+      <div class="section-heading"><span class="index">03 / 값과 처리·출력</span><h2 id="result-title">실행 결과</h2></div>
+      <div class="result-head"><div><span>STM32 위험 판정</span><strong id="state-name" aria-live="polite">NORMAL</strong><p id="state-reason">감지된 위험 조건 없음</p></div><div class="alarm-output"><div class="alarm-lights"><i id="out-green" class="light green"></i><i id="out-yellow" class="light yellow"></i><i id="out-red" class="light red"></i></div><strong id="alarm-text">녹색 LD1 · 부저 꺼짐</strong><small>PB0 / PE1 / PB14 · PE11→외부 드라이버 설계안</small></div></div>
+      <div id="event-grid" class="event-grid"></div>
+      <div class="process-strip"><span>물리량</span><b>→</b><span>센서 신호</span><b>→</b><span>버스·핀</span><b>→</b><span>코드 처리</span><b>→</b><span>LED·부저</span></div>
+    </section>
+
+    <section class="boundary"><strong>실물 연결 전 확인</strong><p>이 도구의 배선은 가상 연결입니다. 센서 그래픽은 외형을 이해하기 위한 개략도이고 3V3는 호환 브레이크아웃을 선택한다는 가정입니다. 실제 모듈의 VCC 범위·레벨 시프터·I²C 풀업·공통 GND, 보드 솔더 브리지, 전류 용량을 회로도와 계측으로 확인해야 합니다. 임계값과 출력 패턴은 교육용입니다.</p><a href="./docs/HARDWARE_LAB_PLAN.md">배선 계약과 검증 경계</a><a href="https://www.st.com/resource/en/user_manual/um2407-stm32h7-nucleo144-board-stmicroelectronics.pdf" target="_blank" rel="noopener noreferrer">ST UM2407 보드 자료</a></section>
+  </main>
+  <footer>작업자 위험 감지 설계 스튜디오 · 과제 2 <span>브라우저 시뮬레이션 / 실제 안전장치 사용 불가</span></footer>
+</div>
+<script type="module" src="./product-shell.mjs?v=20"></script>
+<script type="module" src="./hardware-lab.mjs?v=12"></script>
+</body>
+</html>

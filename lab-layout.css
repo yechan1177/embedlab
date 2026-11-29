@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
 .lab-page{margin:0;background:#f5f7fa;color:#192a3b;font:16px/1.6 Geist,"Noto Sans KR",system-ui,sans-serif;--ink:#192a3b;--muted:#52667c;--edge:#dce4ec;--accent:#2754c6}
 .lab-page *{box-sizing:border-box}
 .lab-page button,.lab-page input,.lab-page select{font:inherit}

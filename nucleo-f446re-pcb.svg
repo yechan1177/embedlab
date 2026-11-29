@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 824" role="img" aria-label="NUCLEO-F446RE MB1136 상면">
+<defs>
+ <linearGradient id="pcb" x2="1" y2="1"><stop stop-color="#fffef4"/><stop offset="1" stop-color="#d9dfd2"/></linearGradient>
+ <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#e0e7e7"/><stop offset="1" stop-color="#8d9a9c"/></linearGradient>
+ <pattern id="smd" width="10" height="9" patternUnits="userSpaceOnUse"><path d="M1 2h7v4H1z" fill="#a5a595"/><path d="M1 2h1v4H1zm6 0h1v4H7z" fill="#cebb8e"/></pattern>
+</defs>
+<rect x="3" y="3" width="694" height="818" rx="15" fill="url(#pcb)" stroke="#abb6a6" stroke-width="6"/>
+<path d="M12 225H688" stroke="#9da799" stroke-width="2" stroke-dasharray="4 5"/>
+<g fill="#515e5b" stroke="#b6a567" stroke-width="5"><circle cx="27" cy="27" r="13"/><circle cx="673" cy="27" r="13"/><circle cx="27" cy="795" r="13"/><circle cx="673" cy="795" r="13"/></g>
+<g font-family="system-ui,sans-serif" fill="#233740">
+ <rect x="303" y="0" width="94" height="48" rx="5" fill="url(#metal)" stroke="#72838a" stroke-width="2"/><rect x="313" y="4" width="74" height="12" rx="2" fill="#464e53"/><text x="350" y="66" text-anchor="middle" font-size="14">CN1 · ST-LINK USB</text>
+ <rect x="289" y="94" width="122" height="99" rx="6" fill="#2f3739"/><text x="350" y="139" text-anchor="middle" fill="#bfc9c6" font-size="18">ST-LINK</text><text x="350" y="163" text-anchor="middle" fill="#a8b8b1" font-size="16">V2-1</text>
+ <rect x="112" y="38" width="60" height="63" rx="3" fill="#3e4546"/><path d="M132 48v44m18-44v44" stroke="#ad9665" stroke-width="6" stroke-dasharray="4 7"/><text x="141" y="120" text-anchor="middle" font-size="13">CN4 SWD</text>
+ <rect x="469" y="122" width="77" height="45" fill="url(#smd)"/><rect x="176" y="131" width="77" height="48" fill="url(#smd)"/>
+ <rect x="136" y="243" width="66" height="53" rx="6" fill="#394440"/><circle cx="169" cy="270" r="18" fill="#4386b3"/><text x="169" y="317" text-anchor="middle" font-size="13">B1 USER</text>
+ <rect x="508" y="243" width="52" height="47" rx="6" fill="#42494a"/><circle cx="534" cy="267" r="15" fill="#222c35"/><text x="534" y="314" text-anchor="middle" font-size="13">B2 RESET</text>
+ <rect x="509" y="404" width="21" height="12" rx="2" fill="#6da240"/><text x="517" y="438" text-anchor="middle" font-size="14">LD2</text>
+ <rect x="231" y="333" width="57" height="86" fill="url(#smd)"/><rect x="418" y="470" width="75" height="61" fill="url(#smd)"/>
+ <path d="M285 510h-52l-56-39m107 76h-35l-72 54m238-50h35l56 25m-80 40h38l43-33m-186 43v41l-48 51m98-82v63l46 32" stroke="#a2ab96" stroke-width="3" opacity=".48" fill="none"/>
+ <rect x="281" y="508" width="140" height="140" rx="5" fill="#262e32" stroke="#888b79" stroke-width="6"/><path d="M288 505h126m-126 146h126m-137-137v125m147-125v125" stroke="#b8a271" stroke-width="8" stroke-dasharray="4 4"/>
+ <text x="350" y="574" text-anchor="middle" fill="#d4ddda" font-size="24" font-weight="700">STM32</text><text x="350" y="604" text-anchor="middle" fill="#c3d0ca" font-size="18">F446RET6</text>
+ <rect x="231" y="675" width="58" height="50" fill="url(#smd)"/><rect x="402" y="685" width="76" height="55" fill="url(#smd)"/>
+ <text x="350" y="765" text-anchor="middle" font-weight="700" font-size="21">NUCLEO-F446RE</text><text x="350" y="790" text-anchor="middle" font-size="14">MB1136 · NUCLEO-64</text>
+</g></svg>

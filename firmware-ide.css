@@ -1,0 +1,42 @@
+
+.lab-page .ide {width:min(1260px,calc(100% - 36px))}
+.ide-actions,.ide-summary,.ide-tree-heading,.ide-file-actions,.ide-editor-bar,.ide-build-options,.ide-modes,.ide-dialog-actions {display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.ide-actions>label {font-weight:650;margin-right:3px}
+.ide button,.ide select,dialog button,dialog select,dialog input {border:1px solid #cdd9e7;border-radius:6px;background:#fff;color:#20384f;padding:6px 9px;font:inherit}
+.ide button:hover:not(:disabled) {background:#eff5ff}
+.ide button.ide-primary {background:#265cc7;color:white;border-color:#265cc7}
+.ide button.ide-primary:hover:not(:disabled) {background:#17479f}
+.ide-summary {margin-block:14px;background:#eef4fc;border:1px solid #dbe7f5;border-radius:8px;padding:6px 10px}
+.ide-summary p {margin:2px 0;flex:1 0 52%;font-size:.91rem}
+.ide-summary a,.ide-summary button {font-size:.84rem}
+.ide-workspace {display:grid;grid-template-columns:245px minmax(0,1fr);border:1px solid #cedbea;border-radius:10px;overflow:hidden;background:white}
+.ide-tree {background:#f5f8fc;border-right:1px solid #dbe5f2;padding:9px;min-width:0}
+.ide-tree-heading {justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.ide-tree-heading strong {overflow-wrap:anywhere}
+.ide-tree-heading button,.ide-file-actions button,.ide-editor-bar>button {font-size:.81rem;padding:4px 6px}
+.ide-tree ul,.ide-panel ul {list-style:none;padding:0;margin:8px 0 0}
+.ide-tree li button {width:100%;text-align:left;word-break:break-word;background:transparent;border-color:transparent}
+.ide-tree li button[aria-current=true],.ide-modes button[aria-pressed=true] {background:#e2edff;color:#184b9a;border-color:#c5dafd}
+.ide-editor {min-width:0}
+.ide-editor-bar {padding:6px 7px;background:#f3f7fc;border-bottom:1px solid #dde7f1}
+#firmware-tabs {flex:1;display:flex;min-width:0;overflow-x:auto;gap:4px}
+#firmware-tabs button {white-space:nowrap;font-size:.85rem}
+#firmware-tabs button[aria-current=true]{background:#e0ebff;border-color:#bed4fa}
+#firmware-editor .cm-editor {height:clamp(320px,53vh,640px);font-size:14px}
+#firmware-editor .cm-scroller {overflow:auto}
+#firmware-editor .cm-gutters {background:#f8fafe;border-right:1px solid #e4ebf3}
+.ide-modes {margin-top:12px}
+.ide-panel {border:1px solid #d5e0ee;border-radius:8px;background:white;padding:9px 12px;margin-top:5px}
+.ide-panel pre {background:#122436;color:#e5f1ff;border-radius:6px;padding:11px;max-height:260px;min-height:75px;overflow:auto;font:13px/1.45 Consolas,monospace;white-space:pre-wrap;margin:8px 0 0}
+.ide-panel li button {text-align:left;max-width:100%;overflow-wrap:anywhere}
+.ide-panel li {margin-bottom:4px}
+.ide-help {margin:12px 0 32px}
+@media(max-width:720px){#firmware-editor .cm-editor{height:clamp(250px,40vh,460px)}}
+.ide-help summary {cursor:pointer;font-weight:650}
+#firmware-message {min-height:1.5em;color:#234e85}
+dialog {max-width:min(500px,calc(100% - 36px));border:1px solid #bdcce0;border-radius:10px;padding:14px;color:#192a3b}
+dialog::backdrop {background:#17283968}
+dialog h2 {margin:0 0 10px}
+dialog label {display:grid;gap:6px}
+.ide-dialog-actions {justify-content:end;margin-top:10px}
+@media(max-width:720px){.lab-page .ide{width:calc(100% - 22px)}.ide-workspace{grid-template-columns:1fr}.ide-tree{border-right:0;border-bottom:1px solid #dbe5f2}.ide-tree #firmware-file-list{display:flex;overflow:auto;gap:4px}.ide-tree li button{white-space:nowrap}.ide-actions button,.ide-actions select{font-size:.83rem}.ide-summary p{flex-basis:100%}.ide-editor-bar{flex-wrap:wrap}#firmware-tabs{flex-basis:100%}.ide-actions>select{max-width:100%}}

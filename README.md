@@ -1,8 +1,8 @@
 # EmbedLab
 
-STM32 보드 배선, 멀티미터, 오실로스코프, PWM·RC 실습을 제공하는 정적 웹사이트입니다. **센서 실험**에서도 NUCLEO-H743ZI2와 보드의 WebAssembly 판단 코드를 실행할 수 있습니다.
+[회로 실습실 열기](https://yechan1177.github.io/embedlab/)
 
-- 일반 호스팅은 이 폴더의 파일을 같은 경로에 업로드하면 됩니다. 시작 페이지는 index.html입니다.
-- GitHub Pages는 Settings → Pages에서 Deploy from a branch를 선택하고 main의 /(root)를 게시합니다.
-- 로컬 웹 서버는 이 폴더에서 `python -m http.server 8000`을 실행한 뒤 http://localhost:8000/을 엽니다.
-- 브라우저 시뮬레이션은 정적 HTML, JavaScript, WebAssembly로 실행됩니다.
+- [센서 배선](./board-lab.html)과 [고장 테스트](./assignment3.html)에서 센서와 경보를 시험합니다.
+- [개발 스튜디오](./development-studio.html)에서 가상 코드를 실행하고 [펌웨어 IDE](./firmware-ide.html)에서 C/C++를 편집합니다.
+- 회로 작업대에서 GPIO를 입력 또는 출력으로 설정하고 멀티미터와 오실로스코프로 확인합니다.
+- STM32 펌웨어를 빌드하려면 [로컬 IDE ZIP](./downloads/embedlab-local-ide.zip)과 [설치 안내](./docs/FIRMWARE_IDE.md)를 사용합니다.

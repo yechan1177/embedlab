@@ -1,0 +1,40 @@
+
+.nucleo-board {position:relative;aspect-ratio:700/1334;isolation:isolate}
+.nucleo-board .pcb-image {position:absolute;inset:0;width:100%;height:100%;user-select:none;pointer-events:none;filter:drop-shadow(0 3px 1px #4e5b5266) drop-shadow(3px 8px 8px #253e472e)}
+.nucleo-board .pad-overlay {position:absolute;inset:0;pointer-events:none}
+.nucleo-board[data-drawing=header-layout] {background:#e9eee4;border:1px solid #a5b5a5;border-radius:7px;box-shadow:0 3px 9px #22364826}
+.nucleo-board .pcb-image[hidden] {display:none}
+.nucleo-board .pcb-header {position:absolute;border-radius:2px}
+.nucleo-board .pcb-header::after {content:attr(data-header-label);position:absolute;bottom:100%;left:50%;transform:translateX(-50%);color:#1f3949;font-size:clamp(6px,1vw,9px);font-weight:750;line-height:1.3;pointer-events:none}
+.nucleo-board .pcb-header[data-header-label=CN7]::after {left:30%}
+.nucleo-board .pcb-header[data-header-label=CN12]::after {left:62%}
+.nucleo-board .pcb-header.zio {background:#313537;box-shadow:0 2px 2px #2229,inset 1px 0 1px #636862}
+.nucleo-board .pcb-header.morpho {background:#a7935d13;border:1px solid #96895c70}
+.nucleo-board .pcb-pad {position:absolute;z-index:4;transform:translate(-50%,-50%);width:3.39%;height:1.78%;min-width:0;min-height:0;
+  border:0;border-radius:1px;padding:0;box-shadow:none;display:grid;place-items:center;background:transparent;color:#263544;pointer-events:auto;
+  touch-action:none;cursor:crosshair}
+.nucleo-board .pcb-pad::before {content:'';width:61%;aspect-ratio:1;border-radius:1px;background:#131716;border:1px solid #535c51;box-shadow:inset 0 0 0 1px #0c0c0c}
+.nucleo-board .pcb-pad[data-pad-style=morpho]::before {border-radius:50%;background:#3e3529;border-color:#b18730;box-shadow:0 0 0 1px #f5db88}
+.nucleo-board .pcb-pad[data-first]::before {outline:1px solid #aaa068}
+.nucleo-board .pcb-pad.supply-pad {--pad-color:#db5257}
+.nucleo-board .pcb-pad.ground-pad {--pad-color:#4c87e5}
+.nucleo-board .pcb-pad.signal-pad {--pad-color:#eeaf48}
+.nucleo-board .pcb-pad.input-pad {--pad-color:#50b792}
+.nucleo-board .pcb-pad[class*="-pad "],.nucleo-board .pcb-pad.supply-pad,.nucleo-board .pcb-pad.ground-pad,.nucleo-board .pcb-pad.signal-pad,.nucleo-board .pcb-pad.input-pad {border-radius:50%}
+.nucleo-board .pcb-pad.supply-pad::before,.nucleo-board .pcb-pad.ground-pad::before,.nucleo-board .pcb-pad.signal-pad::before,.nucleo-board .pcb-pad.input-pad::before {
+  width:115%;border-radius:50%;background:var(--pad-color);border-color:#fff;box-shadow:0 0 0 1px var(--pad-color)
+}
+.nucleo-board .pcb-pad:hover,.nucleo-board .pcb-pad:focus-visible,.nucleo-board .pcb-pad[aria-pressed=true],.nucleo-board .pcb-pad.guide-pin {
+  z-index:6;outline:2px solid #236bd6;outline-offset:2px;background:#d4e5fb;box-shadow:none
+}
+.nucleo-board .pcb-pad[data-channel] {z-index:7;outline:2px solid var(--attached,#1850a0);outline-offset:2px}
+.nucleo-board .pcb-pad.wired::before {outline:1px solid #54aff4}
+.nucleo-board .pcb-pad[data-pin-kind=gpio]:not([aria-pressed=true])::before {
+  background:#c0e1f8;border-color:#386396;box-shadow:0 0 0 1px #1745609c;
+}
+.nucleo-board .pcb-pad[data-gpio-mode=high]:not([aria-pressed=true])::before {background:#7ae7a9;border-color:#1f7951}
+.nucleo-board .pcb-pad[data-gpio-mode=low]:not([aria-pressed=true])::before {background:#caabff;border-color:#6b49a1}
+.nucleo-board .pcb-pad[data-gpio-mode=pwm]:not([aria-pressed=true])::before {background:#ffd175;border-color:#96610d}
+.nucleo-board .pcb-pad[data-pin-kind=rail]:not(.supply-pad,.ground-pad)::before {border-color:#607690;background:#e7edf3}
+.nucleo-board .pcb-pad[data-inert=true] {cursor:help;opacity:.55}
+.nucleo-board .pcb-pad::after {top:12px;left:9px;transform:none}

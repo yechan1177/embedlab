@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081724">
+  <meta name="description" content="VL53L5CX, MAX9814, BME688, Camera Module 3의 입력이 STM32와 Raspberry Pi를 거쳐 경보로 이어지는 과정을 단계별로 추적하는 교육용 시뮬레이션.">
+  <title>센서 데이터 추적 · EmbedLab</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assignment2.css?v=12">
+  <link rel="stylesheet" href="./product.css?v=12">
+<link rel="stylesheet" href="./expansion.css?v=12"><link rel="stylesheet" href="./appearance.css?v=12"><script src="./appearance-init.js?v=12"></script></head>
+<body>
+  <div class="page">
+    <header class="masthead">
+      <a class="back-link" href="./index.html">← 설계 스튜디오</a>
+      <span>과제 2 / SENSOR-TO-ALARM TRACE</span>
+      <span class="simulation-tag">브라우저 시뮬레이션 · 실물 미연결</span>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p class="eyebrow">NUCLEO-H743ZI2 + RASPBERRY PI 5</p>
+        <h1>센서가 값을 만든 순간부터<br><em>경보가 켜질 때까지</em></h1>
+        <p>사례를 고르고 단계를 이동하세요. 거리의 디지털 데이터, 마이크의 아날로그 전압, 환경 측정치와 영상 결과가 어떤 핀으로 들어와 코드에서 어떻게 처리되는지 이어서 보여줍니다.</p>
+        <p><a href="./hardware-lab.html">보드·센서 그래픽에서 가상 핀을 직접 연결하고 센서 반응 조작하기 →</a><br><a href="./rtos-lab.html">RTOS 태스크가 센서 표본을 받아 경보를 내보내는 시간축 보기 →</a></p>
+      </section>
+
+      <section class="panel scenario-panel" aria-labelledby="scenario-heading">
+        <div class="section-head"><div><span class="index">01 / 상황 선택</span><h2 id="scenario-heading">시나리오</h2></div><span id="case-count" class="muted">9가지 결정론적 예제</span></div>
+        <div id="cases" class="case-list" role="group" aria-label="상황 선택"></div>
+      </section>
+
+      <section class="panel playback" aria-labelledby="playback-heading">
+        <div class="section-head"><div><span class="index">02 / 처리 순서</span><h2 id="playback-heading">데이터 처리 파이프라인</h2></div><div class="transport"><button id="previous" type="button" aria-label="이전 단계">←</button><button id="play" type="button">▶ 재생</button><button id="next" type="button" aria-label="다음 단계">→</button></div></div>
+        <div id="stage-list" class="stage-list" role="group" aria-label="처리 단계"></div>
+        <p id="stage-detail" class="stage-detail"></p>
+      </section>
+
+      <section class="overview" aria-label="시스템 상태 요약">
+        <div class="result-card"><span>선택한 사례</span><strong id="case-title">—</strong><p id="case-scene"></p></div>
+        <div class="result-card state-card"><span>STM32 판정</span><strong id="result-state">—</strong><p id="result-reason"></p></div>
+        <div class="result-card"><span>경보 출력</span><strong id="result-output">—</strong><p>LED는 Nucleo 보드, 부저는 외부 드라이버 설계안</p></div>
+      </section>
+
+      <section id="signal-section" class="panel signal-panel" aria-labelledby="signal-heading">
+        <div class="section-head"><div><span class="index">03 / 입력과 배선</span><h2 id="signal-heading">센서 인터페이스</h2></div><span class="muted">부품명과 MCU 핀은 자료 기반 · 연결은 설계안</span></div>
+        <div class="signal-table-wrap"><table class="signal-table"><thead><tr><th>센서</th><th>센서 출력</th><th>전송·커넥터</th><th>보드 내부</th><th>현재 값</th></tr></thead><tbody id="signal-rows"></tbody></table></div>
+      </section>
+
+      <section class="detail-grid">
+        <div id="sensor-section" class="panel sensor-panel">
+          <div class="section-head"><div><span class="index">04 / 센서 내부 값</span><h2>센서 데이터</h2></div><span class="muted">측정값이 아닌 계산 예제</span></div>
+          <div id="sensor-tabs" class="sensor-tabs" role="tablist" aria-label="센서 선택"></div>
+          <div class="sensor-head"><div><span id="sensor-kind" class="type-pill">—</span><h3 id="sensor-title">—</h3></div><strong id="sensor-reading">—</strong></div>
+          <div id="sensor-visual" class="sensor-visual"></div>
+          <p id="sensor-caption" class="sensor-caption"></p>
+          <ol id="sensor-route" class="route-list"></ol>
+        </div>
+        <div id="code-section" class="panel code-panel">
+          <div class="section-head"><div><span class="index">05 / 펌웨어 흐름</span><h2>처리 로직</h2></div><span class="muted">C 형태 설명 코드 · 미컴파일</span></div>
+          <div id="bus-events" class="bus-events"></div>
+          <pre><code id="code-view"></code></pre>
+          <p class="code-note">브라우저의 실제 판정 계산은 <code>assignment2-model.mjs</code>가 수행합니다. 표시한 C 코드는 HAL·센서 드라이버 통합 설계 예시이며 STM32에서 실행한 결과가 아닙니다.</p>
+        </div>
+      </section>
+
+      <section id="output-section" class="panel output-panel" aria-labelledby="output-heading">
+        <div class="section-head"><div><span class="index">06 / 경보 출력</span><h2 id="output-heading">출력 모니터</h2></div><span id="output-state" class="state-badge">—</span></div>
+        <div class="outputs"><div class="led-box"><i id="led-green" class="led green"></i><strong>녹색 LD1</strong><small>PB0 · 정상</small></div><div class="led-box"><i id="led-yellow" class="led yellow"></i><strong>황색 LD2</strong><small>PE1 · 주의/저하</small></div><div class="led-box"><i id="led-red" class="led red"></i><strong>적색 LD3</strong><small>PB14 · 긴급/고장</small></div><div class="buzzer-box"><span>부저</span><strong id="buzzer-state">—</strong><small>PE11/TIM1_CH2 → 드라이버 → 부저<br>직접 GPIO 부하 구동 아님</small></div></div>
+        <p id="output-explanation" class="output-explanation"></p>
+      </section>
+
+      <section class="evidence">
+        <div><span class="index">자료와 검증 경계</span><h2>실물에 연결하기 전 확인할 것</h2><p>핀 기능과 센서 인터페이스는 제조사 문서에서 확인했습니다. 실제 모듈의 풀업·전원·점퍼, Pi-STM32 통신, ADC 파형, 임계값과 경보 시간은 아직 측정하지 않았습니다. 이 화면의 8×8 거리와 ADC 파형은 계산된 예제입니다.</p><a href="./docs/ASSIGNMENT2_DESIGN.md">과제 2 연결·처리 설계 문서 열기</a><br><a href="./output/worker_safety_assignment2_report_style.pptx" download>과제 2 발표자료 PPT 다운로드</a></div>
+        <div class="sources"><strong>제조사 자료</strong><a href="https://www.st.com/resource/en/user_manual/dm00499160-stm32h7-nucleo-144-boards-mb1364-stmicroelectronics.pdf" target="_blank" rel="noopener noreferrer">ST Nucleo-144 UM2407</a><a href="https://www.st.com/resource/en/user_manual/dm00797144-a-guide-to-using-the-vl53l5cx-multizone-timeofflight-ranging-sensor-with-wide-field-of-view-ultra-lite-driver-uld-stmicroelectronics.pdf" target="_blank" rel="noopener noreferrer">ST VL53L5CX ULD</a><a href="https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme688-ds000.pdf" target="_blank" rel="noopener noreferrer">Bosch BME688 데이터시트</a><a href="https://www.analog.com/media/en/technical-documentation/data-sheets/MAX9814.pdf" target="_blank" rel="noopener noreferrer">ADI MAX9814 데이터시트</a><a href="https://www.raspberrypi.com/documentation/computers/camera_software.html" target="_blank" rel="noopener noreferrer">Raspberry Pi 카메라 문서</a></div>
+      </section>
+    </main>
+    <footer>과제 2 · 센서 신호 추적 시뮬레이션 <span>실제 안전장치로 사용 불가</span></footer>
+  </div>
+  <script type="module" src="./product-shell.mjs?v=20"></script>
+<script type="module" src="./assignment2.mjs?v=13"></script>
+</body>
+</html>

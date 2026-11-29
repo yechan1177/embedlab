@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>펌웨어 IDE · EmbedLab</title><link rel="icon" href="./favicon.svg">
+<link rel="stylesheet" href="./lab-layout.css"><link rel="stylesheet" href="./serial-monitor.css?v=12"><link rel="stylesheet" href="./firmware-ide.css?v=1">
+</head><body class="lab-page">
+<header class="top"><a class="lab-brand" href="./index.html">EmbedLab</a><nav aria-label="작업 화면"><a href="./index.html">회로 작업대</a><a href="./development-studio.html">가상 실행·디버거</a></nav></header>
+<main class="ide">
+  <section class="intro"><h1>STM32 펌웨어 IDE</h1><p>프로젝트의 소스를 편집하고, 대상 보드를 선택해 펌웨어를 빌드합니다.</p></section>
+  <div class="ide-actions" aria-label="프로젝트 도구">
+    <label for="firmware-board">대상 보드</label><select id="firmware-board"><option value="h743">NUCLEO-H743ZI2</option><option value="f446">NUCLEO-F446RE</option></select>
+    <button type="button" id="firmware-build" class="ide-primary">빌드</button>
+    <button type="button" id="firmware-flash" disabled>업로드</button>
+    <button type="button" id="firmware-save">저장</button>
+    <button type="button" id="firmware-export">프로젝트 내보내기</button>
+    <button type="button" id="firmware-open">프로젝트 열기</button><input type="file" id="firmware-import" accept=".json,application/json" hidden>
+  </div>
+  <div class="ide-summary" id="ide-runtime">
+    <p id="firmware-health" role="status">빌드 환경 확인 중</p>
+    <a id="local-package" href="./downloads/embedlab-local-ide.zip" download>로컬 IDE 받기</a>
+    <button type="button" id="firmware-refresh">빌드 도구 확인</button>
+  </div>
+  <section class="ide-workspace" aria-label="펌웨어 편집 작업대">
+    <aside class="ide-tree" aria-label="프로젝트 파일">
+      <div class="ide-tree-heading"><strong id="firmware-project-name"></strong><button type="button" id="firmware-new">새 프로젝트</button></div>
+      <div class="ide-file-actions">
+        <button type="button" id="firmware-create-file">새 파일</button>
+        <button type="button" id="firmware-add-files">소스 가져오기</button><input type="file" id="firmware-sources" accept=".c,.cpp,.h,.hpp,.ino" multiple hidden>
+      </div>
+      <ul id="firmware-file-list"></ul>
+    </aside>
+    <div class="ide-editor">
+      <div class="ide-editor-bar">
+        <div id="firmware-tabs" aria-label="열린 파일"></div>
+        <button type="button" id="firmware-find">검색·바꾸기</button>
+        <button type="button" id="firmware-file-menu">파일 관리</button>
+      </div>
+      <div id="firmware-editor" aria-label="C/C++ 편집기"></div>
+    </div>
+  </section>
+  <div class="ide-modes">
+    <button class="ide-mode" type="button" data-panel="build" aria-pressed="true">빌드 기록</button>
+    <button class="ide-mode" type="button" data-panel="problems" aria-pressed="false">문제 <output id="firmware-issues">0</output></button>
+    <button class="ide-mode" type="button" data-panel="uart" aria-pressed="false">USB 시리얼</button>
+  </div>
+  <section class="ide-panel" id="ide-build">
+    <div class="ide-build-options"><label><input type="checkbox" id="debug-symbols"> 디버그 빌드</label><button type="button" id="artifact-download" disabled>펌웨어 받기</button></div>
+    <pre id="firmware-log" tabindex="0">빌드하면 컴파일 결과가 표시됩니다.</pre>
+  </section>
+  <section class="ide-panel" id="ide-problems" hidden><ul id="firmware-diagnostics"></ul><p id="no-diagnostics">표시할 문제가 없습니다.</p></section>
+  <section class="ide-panel" id="ide-uart" hidden><div id="firmware-serial"></div></section>
+  <p id="firmware-message" role="status"></p>
+  <details class="ide-help"><summary>로컬 빌드와 실물 연결 방법</summary>
+    <ol><li>로컬 IDE를 내려받고 압축을 풉니다. Arduino CLI와 STM32 보드 코어를 준비합니다.</li><li>압축을 푼 폴더에서 <code>python embedlab_ide_server.py</code>를 실행한 뒤 터미널에 나온 주소를 엽니다.</li><li>공개 사이트에서 편집한 파일은 프로젝트를 내보내 로컬 IDE에서 열 수 있습니다. 빌드 후 ELF·HEX·BIN을 받습니다.</li><li>실물 쓰기에는 STM32CubeProgrammer와 ST-LINK가 필요합니다. 코드 단계 실행과 센서 시험은 <a href="./development-studio.html">가상 실행·디버거</a>에서 실행합니다.</li></ol>
+    <a href="./docs/FIRMWARE_IDE.md">설치 명령과 파일 형식</a>
+  </details>
+</main>
+<dialog id="firmware-name-dialog">
+  <form id="firmware-name-form">
+    <h2 id="firmware-dialog-title"></h2><label>이름 <input id="firmware-name" maxlength="52" required></label>
+    <p id="firmware-name-error" role="status"></p>
+    <div class="ide-dialog-actions"><button type="button" id="firmware-name-cancel">취소</button><button type="submit">적용</button></div>
+  </form>
+</dialog>
+<dialog id="firmware-manage-dialog">
+  <form method="dialog"><h2 id="firmware-manage-title"></h2><div class="ide-dialog-actions"><button id="firmware-rename" type="button">이름 바꾸기</button><button id="firmware-delete" type="button">파일 삭제</button><button>닫기</button></div></form>
+</dialog>
+<dialog id="firmware-upload-dialog">
+  <form method="dialog"><h2>ST-LINK로 업로드</h2><p id="firmware-upload-note"></p><label>연결 장치 <select id="firmware-device"></select></label><p>선택한 장치에 빌드된 펌웨어를 씁니다.</p><div class="ide-dialog-actions"><button value="cancel">취소</button><button value="upload" id="firmware-upload-confirm" disabled>업로드</button></div></form>
+</dialog>
+<script type="module" src="./firmware-ide.mjs?v=1"></script>
+</body></html>

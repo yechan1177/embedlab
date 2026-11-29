@@ -21,7 +21,9 @@ const notes = {
   'CN10.6': 'PE11 · 실습의 부저 출력', 'CN10.14': 'LPUART1 TX · 이 실습의 USART2와 다름',
   'CN10.16': 'LPUART1 RX · 이 실습의 USART2와 다름',
   'CN11.13': 'ST-LINK SWD 공유', 'CN11.15': 'ST-LINK SWD 공유',
-  'CN11.43': 'USART2 RX · 솔더 브리지 SB81 확인',
+  'CN11.43': 'USART2 RX',
+  'CN11.69': 'USART3 RX · SB81 및 VCP 설정에 따름',
+  'CN12.10': 'USART3 TX · SB82 및 VCP 설정에 따름',
   'CN12.3': 'I²C1 SCL', 'CN12.5': 'I²C1 SDA', 'CN12.37': 'ADC12_INP15',
 };
 export const HEADERS = Object.freeze(Object.fromEntries(Object.entries(headers).map(([header, values]) => [
@@ -33,3 +35,9 @@ export const HEADERS = Object.freeze(Object.fromEntries(Object.entries(headers).
   })),
 ])));
 export const PINS = Object.freeze(Object.fromEntries(Object.values(HEADERS).flat().map(pin => [pin.id, pin])));
+
+const profileDependent = new Set(['CN9.9', 'CN9.11', 'CN9.15', 'CN10.4', 'CN11.69', 'CN12.10']);
+export function isConnectablePad(pin) {
+  return Boolean(pin && !profileDependent.has(pin.id) &&
+    (['3V3','5V','GND'].includes(pin.net) || /^P[A-K]\d{1,2}$/.test(pin.net)));
+}

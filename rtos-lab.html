@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#081724">
+  <meta name="description" content="STM32 멀티센서 작업자 위험 감지 설계의 태스크·우선순위·큐·I²C 뮤텍스·경보 지연을 조작하는 교육용 RTOS 시뮬레이션">
+  <title>RTOS 실행 분석 · EmbedLab</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assignment2.css?v=12">
+  <link rel="stylesheet" href="./rtos-lab.css?v=12">
+  <link rel="stylesheet" href="./product.css?v=12">
+<link rel="stylesheet" href="./expansion.css?v=12"><link rel="stylesheet" href="./appearance.css?v=12"><script src="./appearance-init.js?v=12"></script></head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <a class="back-link" href="./assignment2.html">← 과제 2 센서 흐름</a>
+    <span>과제 2 / RTOS TASK & QUEUE LAB</span>
+    <span class="simulation-tag">1 ms 모델 · 실제 FreeRTOS 미실행</span>
+  </header>
+  <main>
+    <section class="intro rtos-intro">
+      <p class="eyebrow">NUCLEO-H743ZI2 / SCHEDULING DESIGN</p>
+      <h1>센서를 <em>언제 읽고</em><br>경보를 <em>언제 내보낼까</em></h1>
+      <p>센서 값만 보는 단계에서 한 걸음 더 나아갑니다. 주기 태스크, 고정 우선순위, 메시지 큐, I²C1 뮤텍스와 경보 반영 시간을 직접 움직여 보세요.</p>
+      <p class="related-links"><a href="./hardware-lab.html">가상 배선 실습 →</a><a href="./index.html">전체 설계 스튜디오 →</a></p>
+    </section>
+
+    <section class="panel rtos-controls" aria-labelledby="controls-title">
+      <div class="section-head"><div><span class="index">01 / 실험 조건</span><h2 id="controls-title">실행 조건</h2></div><span class="muted">모든 시간·실행 비용은 교육용 가정</span></div>
+      <div id="preset-list" class="rtos-presets" role="group" aria-label="RTOS 상황 선택"></div>
+      <div class="rtos-sliders">
+        <label><span>센서 변화 시작 <output id="onset-value">600 ms</output></span><input id="onset" type="range" min="200" max="1200" step="50" value="600"></label>
+        <label><span>변화 후 거리 <output id="distance-value">72 cm</output></span><input id="distance" type="range" min="20" max="500" step="1" value="72"></label>
+        <label><span>배경 작업 비용 / 20 ms <output id="load-value">0 ms</output></span><input id="load" type="range" min="0" max="18" step="1" value="0"></label>
+        <label class="check"><input id="person" type="checkbox" checked> UART에서 사람 감지</label>
+        <label class="check"><input id="camera-loss" type="checkbox"> 400 ms 이후 영상 패킷 중단</label>
+        <label class="check"><input id="tof-fault" type="checkbox"> 변화 시점부터 ToF 무효</label>
+      </div>
+    </section>
+
+    <section class="panel rtos-playback" aria-labelledby="play-title">
+      <div class="section-head"><div><span class="index">02 / 시간 이동</span><h2 id="play-title">실행 컨트롤</h2></div><div class="rtos-transport"><button id="start" type="button">처음</button><button id="back" type="button">−10 ms</button><button id="play" type="button">▶ 재생</button><button id="forward" type="button">+10 ms</button><button id="end" type="button">끝</button></div></div>
+      <label class="timeline-scrub"><span>현재 시각 <strong id="time-value">0 ms</strong></span><input id="time" type="range" min="0" max="2600" step="1" value="0"></label>
+      <div class="rtos-kpis" aria-live="polite">
+        <article><span>CPU 실행</span><strong id="running">—</strong><small id="running-channel">—</small></article>
+        <article><span>판정 태스크</span><strong id="decision">—</strong><small id="decision-reason">—</small></article>
+        <article><span>경보 출력</span><strong id="alarm">—</strong><small id="alarm-detail">—</small></article>
+        <article><span>경보 반영 지연</span><strong id="latency">—</strong><small>센서 변화 → DANGER 출력, 모델값</small></article>
+      </div>
+    </section>
+
+    <section class="panel rtos-gantt" aria-labelledby="gantt-title">
+      <div class="section-head"><div><span class="index">03 / CPU 타임라인</span><h2 id="gantt-title">CPU 스케줄 타임라인</h2></div><span class="muted">현재 시각 직전 400 ms · 칸은 실제 CPU 점유를 나타내는 모의값</span></div>
+      <div class="gantt-scroll"><div id="gantt" class="gantt-graphic" role="img" aria-label="태스크 실행 시간축"></div></div>
+      <div id="gantt-caption" class="gantt-caption"></div>
+    </section>
+
+    <div class="rtos-middle">
+      <section class="panel" aria-labelledby="tasks-title">
+        <div class="section-head"><div><span class="index">04 / 태스크 상태</span><h2 id="tasks-title">태스크 모니터</h2></div><span class="muted">높은 숫자 = 높은 우선순위</span></div>
+        <div class="rtos-table-wrap"><table class="rtos-table"><thead><tr><th>태스크</th><th>우선순위</th><th>주기/조건</th><th>작업 비용</th><th>현재 상태</th></tr></thead><tbody id="task-rows"></tbody></table></div>
+      </section>
+      <section class="panel" aria-labelledby="flow-title">
+        <div class="section-head"><div><span class="index">05 / 태스크 사이 데이터</span><h2 id="flow-title">메시지 큐 · 공유 자원</h2></div></div>
+        <div class="queue-grid"><div><span>센서 메시지 큐</span><strong id="sensor-queue">0</strong><small>ToF · ADC · BME688 · UART → 융합</small></div><div><span>경보 결정 큐</span><strong id="alarm-queue">0</strong><small>융합 → 경보 출력 태스크</small></div><div><span>I²C1 뮤텍스 소유</span><strong id="mutex-owner">없음</strong><small>ToF와 BME688 동시 접근 방지</small></div></div>
+        <div class="sample-grid"><div><span>ToF 최신 표본</span><strong id="sample-tof">—</strong></div><div><span>영상 패킷 나이</span><strong id="sample-camera">—</strong></div></div>
+        <div class="metric-line"><span>선점 <b id="preemptions">0</b></span><span>마감시간 위반 <b id="misses">0</b></span><span>우선순위 상속 <b id="inheritances">0</b></span></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="event-title">
+      <div class="section-head"><div><span class="index">06 / 사건 로그</span><h2 id="event-title">이벤트 로그</h2></div><span class="muted">현재 시각까지의 최근 사건</span></div>
+      <ol id="events" class="rtos-events"></ol>
+    </section>
+
+    <section class="rtos-explain">
+      <div class="panel"><span class="index">실물 펌웨어로 옮길 때</span><h2>FreeRTOS / CMSIS-RTOS2 적용 순서</h2><ol><li>CubeMX에서 STM32H743ZI2 핀과 RTOS를 설정하고 센서별 단독 통신을 측정합니다.</li><li>ToF·ADC·환경 수집은 주기 태스크로, UART는 인터럽트로 수신 후 태스크에 통지합니다.</li><li>센서 표본은 메시지 큐로 전달하고, ToF와 BME688의 I²C1 접근은 뮤텍스로 보호합니다.</li><li>융합 결정은 경보 태스크에 전달합니다. 실제 WCET, 스택, 마감시간과 출력 지연을 계측해 주기·우선순위를 다시 정합니다.</li></ol></div>
+      <div class="panel"><span class="index">실행 경계</span><h2>이 화면이 검증한 것과 못 한 것</h2><p>이 실습대는 단일 코어의 고정 우선순위 선점 스케줄러를 JavaScript로 계산합니다. 1 ms 시간 단위와 각 태스크 비용은 가정값입니다. FreeRTOS 커널, STM32 펌웨어, 센서 드라이버, 실제 인터럽트 지연을 실행하거나 측정한 결과가 아닙니다.</p><p>이 화면의 위험 판정은 기존 <code>model.mjs/evaluate()</code>를 재사용합니다. 경보 임계값 역시 실측 안전 기준이 아닙니다.</p><div class="rtos-sources"><a href="./docs/RTOS_LAB_PLAN.md">RTOS 설계 계약 ↗</a><a href="https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/01-Tasks-and-co-routines/04-Task-scheduling" target="_blank" rel="noopener noreferrer">FreeRTOS 스케줄링 ↗</a><a href="https://www.freertos.org/Documentation/02-Kernel/02-Kernel-features/02-Queues-mutexes-and-semaphores/01-Queues" target="_blank" rel="noopener noreferrer">FreeRTOS 큐 ↗</a><a href="https://www.st.com/resource/en/user_manual/um2204-getting-started-with-stm32cubeh7-for-stm32h7-series-mcus-stmicroelectronics.pdf" target="_blank" rel="noopener noreferrer">ST STM32CubeH7 ↗</a></div></div>
+    </section>
+  </main>
+  <footer>과제 2 · RTOS 동작 설계 시뮬레이션 <span>실제 안전장치로 사용 불가</span></footer>
+</div>
+<script type="module" src="./product-shell.mjs?v=20"></script>
+<script type="module" src="./rtos-lab.mjs?v=12"></script>
+</body>
+</html>

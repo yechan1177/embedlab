@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1523">
+  <title>설계 워크스페이스 · EmbedLab</title>
+  <meta name="description" content="STM32 중심 멀티센서 작업자 위험 감지 시스템의 교육용 설계와 브라우저 시뮬레이션.">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css?v=12">
+  <link rel="stylesheet" href="./product.css?v=12">
+<link rel="stylesheet" href="./expansion.css?v=12"><link rel="stylesheet" href="./appearance.css?v=12"><script src="./appearance-init.js?v=12"></script></head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">W<span>·</span>S</span><span class="brand-copy">WORKER SAFETY<br>DESIGN STUDIO</span></div>
+      <div class="top-right"><span class="edition">EMBEDDED SYSTEM DESIGN / 2026</span><span class="mode-pill">● 개념 설계 · 브라우저 시뮬레이션</span></div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div><p class="eyebrow">MULTI-SENSOR / STM32 + EDGE VISION</p><h1>작업자 위험 감지 시스템</h1><p class="lede">거리, 음향, 환경, 영상 입력을 하나의 판정 흐름으로 연결합니다. 시나리오를 재생하면 설계 기법의 상태와 메시지가 함께 움직입니다.</p><a class="assignment2-link" href="./assignment2.html">과제 2: 센서 값에서 경보까지 추적 보기 →</a><br><a class="assignment2-link" href="./hardware-lab.html">가상 하드웨어 실습: 핀 연결과 센서 반응 조작 →</a><br><a class="assignment2-link" href="./rtos-lab.html">RTOS 실습: 태스크·큐·I²C 공유·경보 시간 보기 →</a></div>
+        <div class="intro-meta"><span>설계 대상</span><strong>작업 구역 접근·침범 감지</strong><span>핵심 제어기</span><strong>STM32H743ZI2</strong><span>영상 보조</span><strong>Raspberry Pi 5</strong></div>
+      </section>
+
+      <div class="workspace">
+        <aside class="control-panel panel" aria-label="실험 설정">
+          <div class="panel-heading"><div><p class="eyebrow">01 / SCENARIO</p><h2>실험 설정</h2></div><span class="tiny-tag">DETERMINISTIC</span></div>
+          <div id="scenario-list" class="scenario-list" role="group" aria-label="시나리오 선택"></div>
+          <div class="control-divider"></div>
+          <div class="control-title"><h3>센서 입력</h3><span>값 변경 후 판정 적용</span></div>
+          <label class="slider-row"><span>거리 <small>ToF / cm</small></span><output id="distance-value">—</output><input id="distance" type="range" min="0" max="600" step="1"></label>
+          <label class="slider-row"><span>음향 특징량 <small>0–1 / AGC</small></span><output id="sound-value">—</output><input id="sound" type="range" min="0" max="1" step="0.01"></label>
+          <label class="slider-row"><span>온도 <small>°C</small></span><output id="temperature-value">—</output><input id="temperature" type="range" min="-10" max="60" step="1"></label>
+          <div class="toggle-grid"><label><input id="person" type="checkbox"><span>영상: 사람 감지</span></label><label><input id="camera-ok" type="checkbox"><span>카메라 연결 정상</span></label><label><input id="tof-ok" type="checkbox"><span>거리 센서 정상</span></label></div>
+          <button id="apply" class="apply-button" type="button">현재 입력 판정 <span>↗</span></button>
+          <p class="control-note">임계값은 교육용 설계 가정입니다. 실측·현장 안전 검증 결과가 아닙니다.</p>
+        </aside>
+
+        <div class="main-column">
+          <section class="status-panel panel" aria-live="polite">
+            <div class="status-top"><div><p class="eyebrow">LIVE DESIGN TRACE</p><h2>시스템 상태</h2></div><span id="step-counter" class="step-counter">01 / 05</span></div>
+            <div class="status-main"><div><span id="status-chip" class="status-chip">NORMAL</span><p id="status-desc" class="status-desc">감지된 위험 조건 없음</p></div><div class="status-output"><small>출력 동작</small><strong id="output-text">녹색 표시</strong></div></div>
+            <div class="pipeline" id="pipeline" aria-label="처리 단계"></div>
+            <div class="transport"><button id="prev-step" type="button" aria-label="이전 단계">←</button><button id="play" type="button" class="play-button">▶ 재생</button><button id="next-step" type="button" aria-label="다음 단계">→</button><span id="stage-detail">센서 입력 수집</span></div>
+          </section>
+
+          <section class="architecture panel">
+            <div class="panel-heading"><div><p class="eyebrow">02 / ARCHITECTURE</p><h2>시스템 구성</h2></div><span class="tiny-tag">STM32 중심</span></div>
+            <div class="arch-flow">
+              <div class="arch-sensors">
+                <div class="arch-node" id="node-tof"><span class="node-icon">◎</span><div><strong>VL53L5CX</strong><small>8×8 ToF 거리 · I²C</small></div></div>
+                <div class="arch-node" id="node-mic"><span class="node-icon">◉</span><div><strong>마이크 + MAX9814</strong><small>음향 특징량 · ADC</small></div></div>
+                <div class="arch-node" id="node-env"><span class="node-icon">◇</span><div><strong>BME688</strong><small>온습도·압력·가스 저항 · I²C</small></div></div>
+              </div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-controller" id="node-stm"><span>CORE CONTROLLER</span><strong>STM32<br>H743ZI2</strong><small>입력 검증 · 융합 규칙 · 경보 제어</small></div>
+              <div class="arch-arrow">→</div>
+              <div class="arch-sensors output-nodes"><div class="arch-node" id="node-alarm"><span class="node-icon">✳</span><div><strong>현장 경보</strong><small>표시등 · 부저</small></div></div><div class="arch-node" id="node-log"><span class="node-icon">≡</span><div><strong>이벤트 기록</strong><small>상태 · 근거 · 입력 유효성</small></div></div></div>
+            </div>
+            <div class="vision-path"><div class="arch-node" id="node-camera"><span class="node-icon">▣</span><div><strong>Camera Module 3</strong><small>영상 입력 · CSI-2</small></div></div><span class="vision-arrow">→</span><div class="arch-node pi-node" id="node-pi"><span class="node-icon">◈</span><div><strong>Raspberry Pi 5</strong><small>사람 존재 추정</small></div></div><span class="vision-arrow">⤴</span><p>타임스탬프가 있는 인지 결과만 STM32에 전달. 통신 방식·핀은 통합 시 확정.</p></div>
+          </section>
+        </div>
+      </div>
+
+      <section class="methods panel">
+        <div class="panel-heading"><div><p class="eyebrow">03 / SOFTWARE METHODS</p><h2>소프트웨어 설계 모델</h2></div><span id="method-trace" class="trace-badge">수집 단계</span></div>
+        <div id="method-tabs" class="tabs" role="tablist" aria-label="소프트웨어 설계 기법"></div>
+        <div class="method-body"><div class="method-canvas" id="method-canvas" role="img" aria-label="설계 기법 도식"></div><div class="method-explain"><span id="method-index">01 / 04</span><h3 id="method-title">StateChart</h3><p id="method-description"></p><div class="method-note"><small>현재 흐름에서 보이는 것</small><strong id="method-observation"></strong></div></div></div>
+      </section>
+
+      <section class="spec-section panel">
+        <div class="panel-heading"><div><p class="eyebrow">04 / HARDWARE SPECIFICATION</p><h2>하드웨어 명세</h2></div><span class="tiny-tag">개념 코드 · 미합성</span></div>
+        <p class="spec-intro">SystemC와 SpecC는 시스템 동작, Verilog와 VHDL은 동일한 경보 논리를 기술합니다. 코드의 컴파일·합성·실기 동작은 별도 검증이 필요합니다.</p>
+        <div id="spec-tabs" class="tabs" role="tablist" aria-label="하드웨어 명세 언어"></div>
+        <div class="spec-layout"><div class="code-wrap"><div class="code-header"><span id="spec-file">—</span><button id="copy-spec" type="button">코드 복사</button></div><pre><code id="spec-code">명세를 불러오는 중…</code></pre></div><div class="spec-aside"><span class="aside-label">설계 역할</span><h3 id="spec-title">—</h3><p id="spec-desc">—</p><div class="assumption-box"><strong>검증 경계</strong><p>웹 시뮬레이션은 논리 설명용입니다. 핀맵·전원·센서 보정·시간 응답·HDL 합성은 수행되지 않았습니다.</p></div></div></div>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="panel info-panel"><p class="eyebrow">05 / DESIGN DECISIONS</p><h2>판정 규칙</h2><ol><li><strong>거리 입력 무효</strong><span>FAULT · 안전 거리 판단 불가</span></li><li><strong>100 cm 이하</strong><span>DANGER · 영상 상태와 무관하게 경보</span></li><li><strong>250 cm 이하 또는 이상 징후</strong><span>WARNING · 접근·음향·온도 근거 표시</span></li><li><strong>보조 입력 누락</strong><span>DEGRADED · 거리 감시 유지</span></li></ol></div>
+        <div class="panel info-panel"><p class="eyebrow">06 / EVIDENCE BOUNDARY</p><h2>프로젝트 실행 상태</h2><div class="evidence-list"><p><span class="evidence-done">구현</span> 웹 도식·판정 모델·8종 설계 표현</p><p><span class="evidence-done">검증</span> 브라우저 시나리오 및 판정 경계 검사</p><p><span class="evidence-pending">미실시</span> STM32 펌웨어·센서 배선·시간 측정</p><p><span class="evidence-pending">미실시</span> Pi 영상 추론·HDL 합성·현장 시험</p></div><a href="./docs/DESIGN.md">설계 기획 문서 보기 ↗</a></div>
+      </section>
+    </main>
+    <footer>WORKER SAFETY DESIGN STUDIO <span>교육용 개념 설계 / 2026</span></footer>
+  </div>
+  <script type="module" src="./product-shell.mjs?v=20"></script>
+<script type="module" src="./app.mjs?v=12"></script>
+</body>
+</html>

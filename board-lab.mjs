@@ -1,11 +1,12 @@
 import {stateText, stateExplanation} from './state-display.mjs';
-import {H743_PROFILE,F446_PROFILE,parseBoardProfile,equivalentPin} from './board-profiles.mjs';
+import {H743_PROFILE,equivalentPin} from './board-profiles.mjs';
 import {MODULES} from './hardware-lab-model.mjs';
 import {EXPERIMENTS, defaultConnections, experimentInput, runBoard} from './board-lab-model.mjs';
+import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
 const byId = id => ui[id];
-const profiles={h743:H743_PROFILE,f446:F446_PROFILE};
+const profiles=listBoards();
 let profile=H743_PROFILE;
 let bank='CN7';
 let port = null;
@@ -26,6 +27,26 @@ const legend = {
   const terminals = {VCC:'전원',GND:'접지',SCL:'클록',SDA:'데이터',OUT:'출력',TX:'송신'};
   const outputs = {LD1:'초록 표시등',LD2:'노란 표시등',LD3:'빨간 표시등',PE11:'부저'};
   ui.case.add(new Option('직접 설정', ''));
+const sensorPads = new Map();
+function mountSensorBoard() {
+  const markedPins = new Set(Object.values(profile.bindings));
+  sensorPads.clear();
+  mountBoardVisual(ui['board-diagram'],ui['sensor-pads'],profile,pad=>{
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'pcb-pad';
+  if (markedPins.has(pad.id)) {
+    node.classList.add(pad.net==='3V3' ? 'supply-pad' : pad.net==='GND' ? 'ground-pad' : 'signal-pad');
+  }
+  node.dataset.pin = pad.id;
+  node.tabIndex = markedPins.has(pad.id) ? 0 : -1;
+  node.title = describeProfilePad(pad);
+  node.setAttribute('aria-label',node.title);
+  sensorPads.set(pad.id,node);
+  return node;
+  });
+  ui['board-diagram'].querySelector('.lab-leds').hidden=profile!==H743_PROFILE;
+}
 for (const id of Object.keys(EXPERIMENTS)) ui.case.add(new Option(legend[id], id));
 ui['profile-example'].textContent=JSON.stringify({
   version:1,name:'보드 이름',source:'https://example.com/manufacturer-pinout',
@@ -38,9 +59,9 @@ function chooseProfile(next) {
   port=null;
   experiment='normal';
   ({connections,stimulus}=experimentInput(experiment,profile));
-  ui['board-diagram'].hidden=profile!==H743_PROFILE;
+  mountSensorBoard();
   const other=ui['generic-headers'];
-  other.hidden=profile===H743_PROFILE;
+  ui['expanded-pins'].open = false;
   other.replaceChildren(...Object.keys(profile.headers).map(name=>{
     const button=document.createElement('button');
     button.type='button';
@@ -54,19 +75,20 @@ function chooseProfile(next) {
   ui.query.value='';
   setInputs();renderPins();run();
 }
-ui['board-profile'].addEventListener('change',()=>chooseProfile(profiles[ui['board-profile'].value]));
+ui['board-profile'].addEventListener('change',()=>{
+  const id=ui['board-profile'].value;
+  rememberBoardChoice(id);
+  chooseProfile(profiles[id]);
+});
 ui['profile-file'].addEventListener('change',async event=>{
   const file=event.target.files[0];
   if(!file)return;
   try{
-    if(file.size>160000)throw Error('핀 배치 파일은 160 KB 이하여야 합니다.');
-    profiles.custom=parseBoardProfile(JSON.parse(await file.text()));
-    const select=ui['board-profile'];
-    select.querySelector('option[value=custom]')?.remove();
-    select.add(new Option(profiles.custom.name,'custom'));
-    select.value='custom';
-    chooseProfile(profiles.custom);
-    ui['profile-message'].textContent='핀 배치를 불러왔습니다. 테스트 상황을 선택할 수 있습니다.';
+    const {id,profile:added,saved}=await addBoard(file);
+    profiles[id]=added;
+    fillBoardChoices(ui['board-profile'],profiles,id);
+    chooseProfile(added);
+    ui['profile-message'].textContent=saved?'핀 배치를 가져왔습니다. 회로 실습에서도 이 보드를 선택할 수 있습니다.':'현재 탭에 핀 배치를 가져왔습니다.';
   }catch(error){
     ui['profile-message'].textContent='파일을 열 수 없습니다. '+error.message;
   }finally{event.target.value='';}
@@ -128,6 +150,31 @@ function renderWiring() {
   ui.unplug.disabled = !port || !connections[port];
   ui['wire-hint'].textContent = port ? `${MODULES[port.split('.')[0]].name} ${port.split('.')[1]} → 보드 핀을 선택하세요.` : '단자를 선택하고 보드 핀을 누르세요.';
   ui['wire-count'].textContent = wires ? `${Object.values(wires).filter(wire => wire.status === 'correct').length} / 13 연결` : '';
+  renderLeads();
+}
+
+function renderLeads() {
+  const svg = ui['sensor-leads'];
+  const viewport=ui['sensor-board-scroll'].getBoundingClientRect();
+  const stage = ui['sensor-stage'].getBoundingClientRect();
+  svg.replaceChildren(...Array.from(ui.modules.querySelectorAll('button[data-port]')).flatMap(terminal=>{
+    const key = terminal.dataset.port;
+    const pad = sensorPads.get(connections[key]);
+    if (!pad) return [];
+    const origin = terminal.getBoundingClientRect();
+    const target = pad.getBoundingClientRect();
+    const x1 = origin.right - stage.left - 2, y1 = origin.top + origin.height / 2 - stage.top;
+    const px=target.left+target.width/2, py=target.top+target.height/2;
+    if(px<viewport.left||px>viewport.right||py<viewport.top||py>viewport.bottom) return [];
+    const x2=px-stage.left, y2=py-stage.top;
+    const bend = Math.max(30, (x2 - x1) * .5);
+    const lead = document.createElementNS('http://www.w3.org/2000/svg','path');
+    lead.setAttribute('d',`M ${x1},${y1} C ${x1+bend},${y1} ${x2-bend},${y2} ${x2},${y2}`);
+    lead.dataset.status = result?.wiring[key].status ?? 'correct';
+    lead.dataset.active = String(port===key);
+    lead.dataset.terminal = key.split('.')[1];
+    return [lead];
+  }));
 }
 
 function run() {
@@ -144,7 +191,8 @@ function run() {
     const chip = document.createElement('span');
     chip.dataset.output = name;
     chip.dataset.on = typeof value === 'boolean' ? value : value !== '꺼짐';
-    chip.textContent = outputs[name] + ' ' + (typeof value === 'boolean' ? (value ? '켜짐' : '꺼짐') : value);
+    const label=profile!==H743_PROFILE && name!=='PE11' ? outputs[name]+'(모델)' : outputs[name];
+    chip.textContent = label + ' ' + (typeof value === 'boolean' ? (value ? '켜짐' : '꺼짐') : value);
     return chip;
   }));
   ui.trace.replaceChildren(...result.events.map(({label, link, code}) => {
@@ -152,6 +200,9 @@ function run() {
     row.textContent = `${label} · ${link} → ${code}`;
     return row;
   }));
+  for (const led of ui['board-diagram'].querySelectorAll('[data-led]')) {
+    led.dataset.on = String(result.outputs[led.dataset.led]);
+  }
   ui.export.disabled = false;
 }
 
@@ -172,15 +223,22 @@ function selectBank(event) {
   ui.query.value = '';
   renderPins();
 }
-ui['board-diagram'].addEventListener('click',selectBank);
 ui['generic-headers'].addEventListener('click',selectBank);
 ui.query.addEventListener('input', renderPins);
-ui.pins.addEventListener('click', event => {
+function selectPin(event) {
   const button = event.target.closest('[data-pin]');
   if (!button) return;
   const pin = profile.pins[button.dataset.pin];
   if (port) setWire(pin.id);
-  ui['pin-note'].textContent = `${pin.id} · ${pin.name} → ${pin.net}${pin.note ? ' · ' + pin.note : ''}`;
+  ui['pin-note'].textContent = `${pin.id} · ${pin.name} / ${pin.net}${pin.note ? ' · ' + pin.note : ''}`;
+}
+ui.pins.addEventListener('click',selectPin);
+ui['sensor-pads'].addEventListener('click',selectPin);
+new ResizeObserver(renderLeads).observe(ui['sensor-stage']);
+ui['sensor-board-scroll'].addEventListener('scroll',renderLeads,{passive:true});
+ui['sensor-zoom'].addEventListener('change',()=>{
+  ui['board-diagram'].style.setProperty('--sensor-zoom',ui['sensor-zoom'].value);
+  renderLeads();
 });
 ui.modules.addEventListener('click', event => {
   const button = event.target.closest('[data-port]');
@@ -226,8 +284,9 @@ ui.export.addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-renderPins();
-setInputs();
+const initialBoard=defaultBoardChoice();
+fillBoardChoices(ui['board-profile'],profiles,initialBoard);
+chooseProfile(profiles[initialBoard]);
 renderWiring();
 try {
   const response = await fetch(new URL('./board-decision.wasm',import.meta.url));

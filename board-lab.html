@@ -3,18 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>센서 실험 · EmbedLab</title>
+<title>STM32 센서 배선 실습 · EmbedLab</title>
 <meta name="description" content="가상 보드의 센서 입력과 배선을 바꾸고 표시등과 경보를 확인합니다.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./board-lab.css">
+<link rel="stylesheet" href="./board-lab.css?v=22">
+<link rel="stylesheet" href="./nucleo-board.css?v=22">
 <link rel="stylesheet" href="./lab-layout.css">
 </head>
 <body class="lab-page">
 <header class="top"><a class="lab-brand" href="./index.html">EmbedLab</a><nav aria-label="실습 메뉴"><a href="./index.html">회로 실습</a><a href="./assignment3.html">고장 테스트</a></nav></header>
 <main>
   <section class="intro">
-    <h1>센서 실험</h1>
-    <p>사람이 가까이 오거나 센서 연결이 끊기면 표시등과 부저가 어떻게 바뀌는지 확인합니다.</p>
+    <h1>STM32 센서 배선 실습</h1>
+    <p>센서 단자를 고르고 보드에서 핀을 누르세요. 배선을 바꾸면 경보 결과가 바로 바뀝니다.</p>
   </section>
 
   <div class="lab-pair">
@@ -35,23 +36,9 @@
     </section>
   </div>
 
-  <details class="panel lab-details">
-    <summary>테스트 조건 바꾸기</summary>
-    <div class="detail-body">
-      <div class="stimulus">
-        <label>센서와 사람 사이 거리 (cm)<input id="distance" type="number" min="20" max="400" value="330" step="1"></label>
-        <label>온도 (°C)<input id="temperature" type="number" min="-40" max="85" value="26" step="1"></label>
-        <label>소리 크기 (0~1)<input id="sound" type="number" min="0" max="1" value="0.22" step="0.01"><small>실습용 비율입니다. 실제 소음 단위(dB)는 사용하지 않습니다.</small></label>
-        <label>판정 시점과 영상의 시간차 (ms)<input id="age" type="number" min="-10000" max="10000" value="100" step="1"><small>음수는 영상 시각이 판정 시각보다 앞서 기록된 경우입니다.</small></label>
-      </div>
-      <label class="checkbox"><input id="person" type="checkbox"> 영상에서 사람이 감지됩니다</label>
-    </div>
-  </details>
-
-  <details class="panel lab-details">
-    <summary>센서 배선 바꾸기</summary>
-    <div class="detail-body">
-      <div class="workspace wiring-workspace">
+  <section class="panel sensor-bench">
+      <div class="workspace wiring-workspace" id="sensor-stage">
+        <svg class="sensor-leads" id="sensor-leads" aria-hidden="true"></svg>
         <section class="wiring" aria-labelledby="wire-title">
           <div class="headline"><h2 id="wire-title">센서 단자</h2><span id="wire-count"></span></div>
           <p id="wire-hint" aria-live="polite">센서의 단자를 고른 뒤, 연결할 보드 핀을 선택합니다.</p>
@@ -60,22 +47,33 @@
         </section>
         <section class="board" aria-labelledby="board-title">
           <div class="headline"><h2 id="board-title">보드 핀 선택</h2><a id="source" target="_blank" rel="noopener">제조사 핀 배치도 ↗</a></div>
-          <div class="pcb" id="board-diagram">
-            <span class="usb">USB</span><span class="link-chip">STLINK-V3E</span>
-            <div class="pcb-body">
-              <button class="outer left" data-bank="CN11" type="button">CN11</button>
-              <div class="inner"><button data-bank="CN8" type="button">CN8</button><button data-bank="CN9" type="button">CN9</button></div>
-              <div class="mcu">STM32H743<span>ARM Cortex-M7</span></div>
-              <div class="inner"><button data-bank="CN7" type="button">CN7</button><button data-bank="CN10" type="button">CN10</button></div>
-              <button class="outer right" data-bank="CN12" type="button">CN12</button>
-            </div>
-            <div class="pcb-bottom"><span>USER</span><span>USB OTG</span><span>ETHERNET</span></div>
-          </div>
-          <div id="generic-headers" role="group" aria-label="핀 묶음" hidden></div><div class="headline pins-title"><h3 id="bank-title">CN7</h3><label>핀 검색 <input type="search" id="query" placeholder="PB8, D15, CN7.2"></label></div>
-          <div class="pins" id="pins" aria-label="선택한 핀 묶음"></div>
-          <p class="pin-note" id="pin-note" aria-live="polite">핀을 선택하면 연결 정보를 볼 수 있습니다.</p>
+          <label class="sensor-zoom">보드 확대 <select id="sensor-zoom"><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+          <div class="sensor-board-scroll" id="sensor-board-scroll">
+          <div class="nucleo-board" id="board-diagram">
+            <img class="pcb-image" src="./nucleo-h743zi2-pcb.svg" alt="" draggable="false">
+            <div class="pad-overlay" id="sensor-pads"></div>
+            <div class="lab-leds" aria-hidden="true"><i data-led="LD3"></i><i data-led="LD2"></i><i data-led="LD1"></i></div>
+          </div></div>
+          <details class="expanded-pins" id="expanded-pins">
+            <summary>확대된 핀 배치</summary>
+            <div id="generic-headers" role="group" aria-label="헤더 선택"></div>
+            <div class="headline pins-title"><h3 id="bank-title">CN7</h3><label>핀 검색 <input type="search" id="query" placeholder="PB8, D15, CN7.2"></label></div>
+            <div class="pins" id="pins" aria-label="선택한 핀 묶음"></div>
+          </details>
+          <p class="pin-note" id="pin-note" aria-live="polite">핀을 누르면 헤더 번호와 보드 신호가 표시됩니다.</p>
         </section>
       </div>
+  </section>
+  <details class="panel lab-details">
+    <summary>센서 값 바꾸기</summary>
+    <div class="detail-body">
+      <div class="stimulus">
+        <label>센서와 사람 사이 거리 (cm)<input id="distance" type="number" min="20" max="400" value="330" step="1"></label>
+        <label>온도 (°C)<input id="temperature" type="number" min="-40" max="85" value="26" step="1"></label>
+        <label>소리 크기 (0~1)<input id="sound" type="number" min="0" max="1" value="0.22" step="0.01"><small>실습용 비율입니다.</small></label>
+        <label>판정 시각 − 영상 시각 (ms)<input id="age" type="number" min="-10000" max="10000" value="100" step="1"><small>음수이면 영상 시각이 판정 시각보다 뒤입니다.</small></label>
+      </div>
+      <label class="checkbox"><input id="person" type="checkbox"> 영상에서 사람이 감지됩니다</label>
     </div>
   </details>
   <details class="panel lab-details">
@@ -95,6 +93,6 @@
   </div></details>
   <footer>브라우저에서 실행하는 가상 센서 실험입니다.</footer>
 </main>
-<script type="module" src="./board-lab.mjs?v=3"></script>
+<script type="module" src="./board-lab.mjs?v=22"></script>
 </body>
 </html>

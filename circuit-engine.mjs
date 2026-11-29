@@ -1,5 +1,10 @@
+import {isConnectablePad} from './board-pinmap.mjs?v=23';
+import {H743_PROFILE, F446_PROFILE} from './board-profiles.mjs';
+
 export const GROUND = 'board.gnd';
 export const SUPPLY = 'board.3v3';
+export const SUPPLY_5V = 'board.5v';
+const ADC = 'board.adc';
 export const PWM = 'board.pwm';
 export const REF_VOLTAGE = 3.3;
 
@@ -7,8 +12,57 @@ export const BOARD_PINS = [
   {id: SUPPLY, label: '3.3V', header: 'CN8.7', role: '전원', color: '#dc686e'},
   {id: GROUND, label: 'GND', header: 'CN8.11', role: '접지', color: '#768193'},
   {id: PWM, label: 'PWM', header: 'CN10.6', role: 'PE11 · 출력', color: '#ffbd66'},
-  {id: 'board.adc', label: 'A0', header: 'CN9.1', role: 'PA3 · 입력', color: '#6bd3a2'},
+  {id: ADC, label: 'A0', header: 'CN9.1', role: 'PA3 · 입력', color: '#6bd3a2'},
 ];
+
+const nodeRoles = {ground:GROUND, power:SUPPLY, pwm:PWM, adc:ADC};
+const physicalProfiles = new WeakMap();
+
+function padNodes(profile) {
+  if (physicalProfiles.has(profile)) return physicalProfiles.get(profile);
+  const activeNets=new Map(Object.entries(nodeRoles).flatMap(([role,node])=>{
+    const pin=profile.pins[profile.bindings[role]];
+    return pin ? [[pin.net,node]] : [];
+  }));
+  if(profile===H743_PROFILE || profile===F446_PROFILE) activeNets.set('5V',SUPPLY_5V);
+  const nodes=new Map();
+  for(const pin of Object.values(profile.pins)){
+    if(profile===H743_PROFILE && !isConnectablePad(pin)) continue;
+    const signal=activeNets.get(pin.net);
+    const passive=profile===F446_PROFILE ? /^P[A-H]\d{1,2}$/.test(pin.net) :
+      !/^(?:N[./]?C|N\/A|[- ]+|5V|VIN|E5V|U5V|VDD|VSS|AVDD|AGND|IOREF|NRST|RESET|BOOT0|VBAT|AREF)$/i.test(pin.net);
+    if(signal || passive) nodes.set(pin.id,signal ?? 'gpio.'+pin.net);
+  }
+  physicalProfiles.set(profile,nodes);
+  return nodes;
+}
+
+// Keep physical pin IDs for wiring and join equivalent pads in the solver.
+export function electricalNode(id, profile=H743_PROFILE) {
+  if (!id || !Object.hasOwn(profile.pins,id)) return id;
+  return padNodes(profile).get(id) ?? '';
+}
+
+function acceptsMode(node) {
+  return node===ADC || node===PWM || node?.startsWith('gpio.');
+}
+
+export function pinMode(project, id) {
+  const node=electricalNode(id,project.profile);
+  if(!acceptsMode(node)) return null;
+  return project.gpio?.[node] ?? (node===PWM ? 'pwm' : 'input');
+}
+
+export function setPinMode(project, id, mode) {
+  const profile=project.profile ?? H743_PROFILE;
+  if(!Object.hasOwn(profile.pins,id) || !pinMode(project,id)) return false;
+  const node=electricalNode(id,profile);
+  if(!['input','low','high'].includes(mode) && !(node===PWM && mode==='pwm')) return false;
+  project.gpio ??= Object.create(null);
+  if(mode===(node===PWM?'pwm':'input')) delete project.gpio[node];
+  else project.gpio[node]=mode;
+  return true;
+}
 
 export const PARTS = {
   resistor: {label: '저항', symbol: 'R', initial: 330, unit: 'Ω', min: 10, max: 1000000, pins: ['1','2']},
@@ -30,34 +84,75 @@ export const PRESETS = {
 
 export function createProject(preset = 'led') {
   const {parts,wires} = PRESETS[preset];
-  return {parts:parts.map(part=>({...part})), wires:wires.map(link=>({...link})), power:true, duty:50, frequency:1000};
+  return {gpio:Object.create(null),parts:parts.map(part=>({...part})), wires:wires.map(link=>({...link})), power:true, duty:50, frequency:1000};
+}
+
+function sourceFault(drivers, common, duty) {
+  const dc=new Map([[common,{volts:0}]]);
+  for(const source of drivers) {
+    if(source.volts===null) continue;
+    const other=dc.get(source.root);
+    if(other && other.volts!==source.volts) {
+      return source.rail ? 'supply-short' : (other.volts===0 && source.root===common?'output-short':'gpio-conflict');
+    }
+    if(!other?.rail) dc.set(source.root,source);
+  }
+  const pwm=drivers.find(source=>source.volts===null);
+  if(!pwm) return null;
+  const shared=dc.get(pwm.root);
+  if(!shared || (pwm.root===common && duty===0)) return null;
+  if(pwm.root===common) return 'output-short';
+  if(shared.rail) return 'output-to-supply';
+  return (shared.volts===0 && duty===0 || shared.volts===REF_VOLTAGE && duty===100) ? null : 'gpio-conflict';
+}
+
+function outputSources(project, profile) {
+  const sources=[{id:SUPPLY,volts:REF_VOLTAGE,g:1,rail:true}];
+  if(profile===H743_PROFILE || profile===F446_PROFILE)
+    sources.push({id:SUPPLY_5V,volts:5,g:1,rail:true});
+  const modes={...(profile.bindings.pwm?{[PWM]:'pwm'}:{}),...project.gpio};
+  for(const [id,mode] of Object.entries(modes)) {
+    if(mode==='input') continue;
+    sources.push({id,volts:mode==='pwm'?null:mode==='high'?REF_VOLTAGE:0,g:1/40});
+  }
+  return sources;
 }
 
 // Collapse ideal wires before solving Kirchhoff's current equations.
-function compile(project,ammeter) {
-  const ids = [...BOARD_PINS.map(pin=>pin.id), ...project.parts.flatMap(part=>[pinId(part,'a'),pinId(part,'b')])];
+function compile(project,ammeter,pads=[]) {
+  const profile=project.profile ?? H743_PROFILE;
+  const node = id=>electricalNode(id,profile);
+  const sources=outputSources(project,profile);
+  const wires = project.wires.map(({a,b})=>({a:node(a), b:node(b)}));
+  const probes=[...(ammeter??[]).map(node),...pads].filter(id=>id?.startsWith('gpio.'));
+  const solveIds=[...BOARD_PINS.map(pin=>pin.id),...sources.filter(source=>source.rail).map(source=>source.id),
+    ...project.parts.flatMap(part=>[pinId(part,'a'),pinId(part,'b')]),...probes];
+  const wiredGpio=wires.flatMap(({a,b})=>[a,b]).filter(id=>id?.startsWith('gpio.'));
+  const ids=[...new Set([...solveIds,...wiredGpio,...sources.map(source=>source.id)])];
   const parent = new Map(ids.map(id=>[id,id]));
   function root(id) {
     let node = id;
     while (parent.get(node) !== node) node = parent.get(node);
     return node;
   }
-  for (const {a,b} of project.wires) {
+  for (const {a,b} of wires) {
     if (parent.has(a) && parent.has(b)) parent.set(root(a),root(b));
   }
   const common = root(GROUND);
-  const nodes = [...new Set(ids.map(root))].filter(id=>id!==common);
+  // Jumper-only islands have no source or load. They need no matrix slot.
+  const nodes = [...new Set(solveIds.map(root))].filter(id=>id!==common);
   const lookup = new Map(nodes.map((id,index)=>[id,index]));
-  const map = Object.fromEntries(ids.map(id=>[id,lookup.get(root(id)) ?? -1]));
+  lookup.set(common,-1);
+  const map = Object.fromEntries(ids.map(id=>[id,lookup.get(root(id)) ?? -2]));
   const branches = project.parts.map(part=>({...part,a:map[pinId(part,'a')],b:map[pinId(part,'b')]}));
-  const supply = map[SUPPLY], pwm = map[PWM];
-  const measured=ammeter?.map(pin=>map[pin]);
+  const drivers=sources.map(source=>({...source,root:root(source.id),node:map[source.id]}));
+  const disconnected=new Map(drivers.filter(source=>source.node===-2).map(source=>[source.root,source.volts]));
+  const idle=Object.fromEntries(ids.filter(id=>map[id]===-2).map(id=>[id,disconnected.get(root(id)) ?? null]));
+  const measured=ammeter?.map(pin=>map[node(pin)]);
   const gauge=measured?.every(Number.isInteger) ? {a:measured[0],b:measured[1],value:.25} : null;
   if (gauge) branches.push({...gauge,kind:'resistor'});
-  const fault = project.power && supply===-1 ? 'supply-short' :
-    project.power && pwm===supply ? 'output-to-supply' :
-    project.power && pwm===-1 && project.duty>0 ? 'output-short' : null;
-  return {map, branches, count:nodes.length, supply, pwm, fault, gauge};
+  const fault=project.power ? sourceFault(drivers,common,project.duty) : null;
+  return {map, branches, count:nodes.length, drivers:drivers.filter(source=>source.node>=0), idle, fault, gauge};
 }
 
 const LEAK = 1e-10;
@@ -111,8 +206,7 @@ function step(net, project, time, dt, memory, prev, staticAverage) {
   for (let iteration=0;iteration<12;iteration++) {
     const system=matrix(net.count);
     if (powered) {
-      stamp(system,net.supply,-1,1,REF_VOLTAGE);
-      stamp(system,net.pwm,-1,1/40,level);
+      for(const source of net.drivers) stamp(system,source.node,-1,source.g,source.volts ?? level);
     }
     net.branches.forEach((part,i)=>{
       if (part.kind==='resistor') stamp(system,part.a,part.b,1/part.value);
@@ -130,7 +224,7 @@ function step(net, project, time, dt, memory, prev, staticAverage) {
     ledOn=next;
   }
   const linked = new Set([-1]);
-  if (powered) {linked.add(net.supply);linked.add(net.pwm);}
+  if (powered) for(const source of net.drivers) linked.add(source.node);
   if (dt) net.branches.forEach((part,i)=>{
     if (part.kind==='capacitor') memory[i]=v(result,part.a)-v(result,part.b);
   });
@@ -145,7 +239,7 @@ function step(net, project, time, dt, memory, prev, staticAverage) {
   }
   return {
     solution:result, current:net.gauge ? (v(result,net.gauge.a)-v(result,net.gauge.b))/net.gauge.value : null,
-    snapshot:Object.fromEntries(Object.entries(net.map).map(([id,node])=>[id,linked.has(node)?v(result,node):null])),
+    snapshot:Object.fromEntries(Object.entries(net.map).map(([id,node])=>[id,linked.has(node)?v(result,node):powered?(net.idle[id]??null):null])),
     led:Object.fromEntries(net.branches.filter(p=>p.kind==='led').map(p=>[p.id,Math.max(0,(v(result,p.a)-v(result,p.b)-p.value)/12)])),
   };
 }
@@ -184,15 +278,17 @@ export function simulateCircuit(project,{seconds=0,points=321,ammeter}={}) {
   return {frames,currents,led,fault:net.fault};
 }
 
-export function voltage(frame, red, black) {
-  if (frame?.[red] == null || frame?.[black] == null) return null;
-  return frame[red]-frame[black];
+export function voltage(frame, red, black, profile) {
+  const plus = frame?.[electricalNode(red,profile)], minus = frame?.[electricalNode(black,profile)];
+  return plus == null || minus == null ? null : plus - minus;
 }
 
 export function resistance(project, red, black) {
   if (!red || !black) return null;
   if (project.power) return 'live';
-  const net=compile(project);
+  red=electricalNode(red,project.profile);
+  black=electricalNode(black,project.profile);
+  const net=compile(project,undefined,[red,black]);
   if (!Object.hasOwn(net.map,red) || !Object.hasOwn(net.map,black)) return null;
   const a=net.map[red], b=net.map[black];
   if (a===b) return 0;

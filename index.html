@@ -7,17 +7,18 @@
 <title>EmbedLab · 회로 실습실</title>
 <meta name="description" content="브라우저에서 STM32 보드에 회로를 배선하고 멀티미터와 오실로스코프로 측정하는 실습실.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./circuit-studio.css?v=2">
+<link rel="stylesheet" href="./circuit-studio.css?v=23">
+<link rel="stylesheet" href="./nucleo-board.css?v=23">
 </head>
 <body>
 <header class="masthead">
   <a class="wordmark" href="./index.html"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>EmbedLab</a>
-  <nav aria-label="실습 도구"><a class="workspace-link" href="https://worker-safety-design-studio.ooonine76.chatgpt.site/development-studio.html">프로젝트 열기</a><button type="button" id="pinmap-open">보드 핀 배치</button><button type="button" id="help-open">사용 방법</button></nav>
+  <nav aria-label="실습 도구"><a class="workspace-link" href="./development-studio.html">개발 스튜디오</a><button type="button" id="pinmap-open">보드 핀 배치</button><button type="button" id="help-open">사용 방법</button></nav>
 </header>
 <main>
   <section class="intro">
-    <div><h1>회로 실습실</h1><p>전선을 연결하고 멀티미터와 오실로스코프로 회로의 동작을 확인합니다.</p></div>
-    <div class="related-labs" aria-label="다른 실습"><a class="sensor-link" href="./board-lab.html">센서 실험</a><a class="sensor-link" href="./assignment3.html">고장 테스트</a><a class="sensor-link" href="./final-project.html">최종 프로젝트</a></div>
+    <div><h1>STM32 회로 실습실</h1><p>STM32 보드에 전선을 연결하고 전압과 파형을 측정합니다.</p></div>
+    <div class="related-labs" aria-label="다른 실습"><a class="sensor-link" href="./board-lab.html">센서 배선 실습</a><a class="sensor-link" href="./assignment3.html">고장 테스트</a><a class="sensor-link" href="./final-project.html">최종 프로젝트</a></div>
   </section>
   <section class="guide" aria-labelledby="guide-title">
     <span class="guide-icon" aria-hidden="true">▷</span><div><h2 id="guide-title">첫 실습: LED 켜기</h2><p id="guide-text">LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.</p></div>
@@ -29,26 +30,48 @@
         <div><h2 id="circuit-title">회로 작업대</h2><p id="action" aria-live="polite">연결할 첫 번째 핀을 선택하세요.</p></div>
         <button type="button" class="power" id="power" aria-pressed="true"><i></i><span>전원 켜짐</span></button>
       </div>
+      <div class="board-toolbar">
+        <label class="compact" for="bench-board">보드</label><select id="bench-board" aria-label="작업대 보드"></select>
+        <button type="button" id="add-board">핀맵 가져오기</button>
+        <input id="bench-board-file" type="file" accept=".json,application/json" hidden>
+        <a href="./firmware-ide.html" class="firmware-link">펌웨어 IDE</a>
+      </div>
       <div class="toolbar">
         <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
         <label class="compact">부품 <select id="part-type"><option value="resistor">저항</option><option value="led">LED</option><option value="capacitor">커패시터</option></select></label>
         <button type="button" id="add-part">＋ 추가</button>
         <button type="button" id="undo" title="마지막에 연결한 전선 빼기">마지막 전선 빼기</button>
       </div>
+      <div class="view-toolbar" aria-label="작업대 크기 조절">
+        <button type="button" id="zoom-out" aria-label="화면 축소">−</button>
+        <label>화면 확대 <select id="bench-zoom"><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option></select></label>
+        <button type="button" id="zoom-in" aria-label="화면 확대 한 단계">+</button>
+        <details id="size-tools"><summary>보드·소자 크기</summary><div class="size-settings">
+          <label>보드 <output id="board-size-value">100%</output><input id="board-size" type="range" min="60" max="180" step="10" value="100"></label>
+          <label>소자 전체 <output id="parts-size-value">100%</output><input id="parts-size" type="range" min="65" max="155" step="5" value="100"></label>
+          <button type="button" id="reset-size">기본 크기</button>
+        </div></details>
+      </div>
       <div class="stage" id="stage" aria-label="가상 보드와 부품 배선 영역">
-        <div class="plane" id="plane"><svg class="wires" id="wires" aria-hidden="true"></svg>
-        <div class="board">
-          <div class="usb" aria-hidden="true"></div><div class="stlink" aria-hidden="true">ST-LINK</div>
-          <div class="traces" aria-hidden="true"></div><div class="chip" aria-hidden="true"><strong>STM32</strong><span>H743</span></div>
-          <div class="board-label">NUCLEO-H743ZI2</div><div class="ethernet" aria-hidden="true"></div>
-          <div class="board-pins" id="board-pins"></div>
+        <div class="zoom-extent" id="zoom-extent"><div class="zoom-layer" id="zoom-layer"><div class="plane"  id="plane"><svg class="wires" id="wires" aria-hidden="true"></svg>
+        <div class="board nucleo-board" aria-label="NUCLEO-H743ZI2 보드 상면">
+          <img class="pcb-image" src="./nucleo-h743zi2-pcb.svg" alt="" draggable="false">
+          <div class="pad-overlay" id="board-pins"></div>
         </div>
-        <div id="components"></div></div>
+        <div id="components"></div></div></div></div>
       </div>
       <div class="stage-footer">
         <span id="connection-count">전선 2개</span>
-        <div><button type="button" class="text-button" id="angled" aria-pressed="false">기울여 보기</button><button type="button" class="text-button" id="options-open">연결 목록</button></div>
+        <div><button type="button" class="text-button" id="angled" aria-pressed="false">입체 보기</button><button type="button" class="text-button" id="options-open">연결 목록</button></div>
       </div>
+      <div class="pin-actions">
+        <span>자주 쓰는 핀</span>
+        <div id="quick-pins" class="quick-pins" aria-label="자주 쓰는 보드 핀"></div>
+        <button type="button" id="pin-list-open">전체 핀</button>
+        <button type="button" id="gpio-open">GPIO 설정</button>
+      </div>
+      <p id="board-message" class="pad-detail" role="status" hidden></p>
+      <p id="pad-detail" class="pad-detail" role="status">표시된 핀을 눌러 배선하거나 프로브를 연결하세요.</p>
     </section>
     <aside class="panel instruments" aria-labelledby="instrument-title">
       <div class="panel-heading"><div><h2 id="instrument-title">계측기</h2><p>측정선(프로브)을 선택하고, 측정할 핀에 연결합니다.</p></div></div>
@@ -86,18 +109,32 @@
 
 <dialog id="help" aria-labelledby="help-title"><form method="dialog"><div class="dialog-heading"><h2 id="help-title">실습실 사용 방법</h2><button aria-label="닫기">✕</button></div></form>
   <ol><li><b>배선</b> · 첫 핀과 다음 핀을 차례로 누르거나 핀에서 핀으로 선을 끌어주세요. 부품을 옮기려면 이름 부분을 드래그하세요.</li><li><b>직류 전압</b> · 빨강 프로브를 측정할 핀에, 검정 COM을 기준 핀에 꽂으세요. 전류는 전선을 하나 빼고 그 사이에 두 프로브를 이어 측정하세요. 저항이나 도통을 확인할 때는 작업대 전원을 끄세요.</li><li><b>파형</b> · PWM 예제를 열고 CH1을 보드 PWM 핀에 꽂으세요. CH2는 저항 뒤에 꽂아 두 파형을 비교할 수 있습니다. 기준 GND를 확인하세요.</li></ol>
-  <p>회로 전압과 파형은 배선과 부품값 계산으로 생성됩니다. 보드의 PWM 핀은 조절 가능한 신호원 모델입니다.</p>
+  <p><b>GPIO 설정</b>에서 핀을 고르고 입력, LOW 또는 HIGH로 바꿀 수 있습니다. 입력 핀의 전압은 연결한 회로에서 결정됩니다. 예제를 바꾸면 그 예제의 배선과 핀 설정이 적용됩니다.</p>
+  <p>회로 전압과 파형은 연결한 핀과 부품값으로 계산합니다. 보드에 표시된 3.3 V, 5 V, GPIO와 지정 PWM 신호를 사용할 수 있습니다.</p>
 </dialog>
 <dialog id="pinmap" aria-labelledby="pinmap-title"><form method="dialog"><div class="dialog-heading"><h2 id="pinmap-title">NUCLEO-H743ZI2 핀 배치</h2><button aria-label="닫기">✕</button></div></form>
-  <label>핀 검색 <input id="pinmap-query" type="search" placeholder="PA3, CN7.2, GND"></label><p>작업대에서는 전원, GND, PWM, A0를 쓸 수 있습니다.</p><div class="pinmap-list" id="pinmap-list"></div><a id="pinmap-source" target="_blank" rel="noopener">ST UM2407 보드 매뉴얼 ↗</a>
+  <div class="header-tools">
+    <label>헤더 <select id="header-choice"></select></label>
+    <label>핀 검색 <input id="pinmap-query" type="search" placeholder="PA3, CN7.2, GND"></label>
+  </div>
+  <p id="pinmap-mode" role="status"></p>
+  <div class="pinmap-list" id="pinmap-list"></div>
+  <fieldset class="gpio-setting" id="gpio-setting" hidden>
+    <legend id="gpio-pad-name">GPIO 선택</legend>
+    <label for="gpio-mode">동작</label>
+    <select id="gpio-mode"><option value="input">입력 (고임피던스)</option><option value="low">LOW 출력 (0 V)</option><option value="high">HIGH 출력 (3.3 V)</option><option value="pwm">PWM 출력</option></select>
+    <button type="button" id="gpio-apply">적용</button>
+    <p id="gpio-status" role="status"></p>
+  </fieldset>
+  <p class="pin-references"><a id="pinmap-source" target="_blank" rel="noopener">제조사 핀맵</a><a id="schematic-link" href="https://www.st.com/resource/en/schematic_pack/mb1364-h743zi-c01_schematic.pdf" target="_blank" rel="noopener">MB1364 회로도</a></p>
 </dialog>
 <dialog id="options" aria-labelledby="options-title"><form method="dialog"><div class="dialog-heading"><h2 id="options-title">연결 목록</h2><button aria-label="닫기">✕</button></div></form>
 
   <h3>전선</h3><div class="connection-list" id="connection-list"></div>
 </dialog>
 <dialog id="part-edit" aria-labelledby="part-title"><form id="part-form"><div class="dialog-heading"><h2 id="part-title">부품 설정</h2><button type="button" id="cancel-part" aria-label="닫기">✕</button></div>
-  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="submit" class="primary">적용</button></div></form>
+  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label><div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="submit" class="primary">적용</button></div></form>
 </dialog>
-<script type="module" src="./circuit-studio.mjs?v=2"></script>
+<script type="module" src="./circuit-studio.mjs?v=23"></script>
 </body>
 </html>
