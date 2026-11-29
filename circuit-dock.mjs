@@ -224,19 +224,30 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort}
   window.addEventListener('pagehide',()=>cancel(''));
 
   function makePrompt() {
-    const {project}=context();
+    const {project,stimulus}=context();
+    const execution=collect();
+    const errors=(execution.diagnostics??[]).slice(0,10).map(item=>item.line+'행 '+item.title+' '+item.message).join('\n');
+    const hardware=project.modules?.length?benchSensors(project,stimulus):null;
+    const problems=(hardware?.connections??[])
+      .filter(link=>link.present&&!link.matches)
+      .map(link=>describe(link.id)+' · 관찰 '+(link.actual?describe(link.actual):'미연결')+' · 설계 '+describe(link.expected)).join('\n');
+    const log=(execution.logs??[]).slice(-12).join('\n');
+    if(aiIntent==='diagnose')return [
+      '다음 가상 회로 고장을 한국어 세 줄로 설명하세요. 관찰, 수정 한 가지, 같은 입력의 재시험 순서입니다.',
+      '핀 번호와 신호 이름은 검증된 관찰에서 그대로 인용하세요. 이미지에서 읽기 어려운 값은 추정하지 마세요.',
+      '검증된 관찰\n'+(problems||'필수 단자의 오배선이나 단선이 발견되지 않았습니다.'),
+      '시리얼 출력\n'+(log||'출력 없음'),
+      '계측 화면 · '+ui.reading.textContent+' '+ui['reading-unit'].textContent+' / '+ui['cursor-readout'].textContent,
+      '현재 조건 · 거리 '+stimulus.distanceCm+' cm · 영상 나이 '+stimulus.cameraAgeMs+' ms',
+      '설계에서 UART 입력은 '+describe(project.profile.bindings.uartRx)+'입니다.',
+      '실행 결과 · '+(errors||'코드 실행 오류 없음'),
+      ui['bench-ai-request'].value.trim(),
+    ].join('\n\n');
     const pins=Object.values(project.profile.pins).filter(pin=>pinMode(project,pin.id))
       .map(pin=>pin.id+'='+pin.name+'/'+pin.net);
     const join=(a,b)=>describe(a)+' ↔ '+describe(b);
-    const execution=collect();
-    const errors=(execution.diagnostics??[]).slice(0,10).map(item=>item.line+'행 '+item.title+' '+item.message).join('\n');
-    const problems=project.modules?.length?benchSensors(project,context().stimulus).connections
-      .filter(link=>link.present&&!link.matches)
-      .map(link=>describe(link.id)+' observed='+String(link.actual)+' expected='+String(link.expected)).join('\n'):'';
     return [
-      aiIntent==='diagnose'?
-        'Explain the likely fault in Korean using the attached image, measured evidence and the circuit graph. Separate observed data from hypotheses. Recommend one change and a measurable retest. Do not infer a connection from an unclear image.' :
-        'Write an EmbedLab virtual-board sketch. Return only the complete source code.',
+      'Write an EmbedLab virtual-board sketch. Return only the complete source code.',
       'Use void setup()/loop(), int/float/bool/String, pinMode, digitalWrite, digitalRead, analogRead, analogWrite, delay, millis, Serial.println. Only the designated PWM and ADC pins provide those functions.',
       'Bench-only API: hw.distance(0x29), hw.sound(ADC_GPIO), hw.temperature(0x76), hw.visionFresh(UART_RX_GPIO), hw.person(UART_RX_GPIO). Do not add libraries.',
       'Board '+project.profile.name,
@@ -245,7 +256,7 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort}
       'Wires\n'+project.wires.slice(0,80).map(({a,b})=>join(a,b)).join('\n'),
       'Check results\n'+errors,
       'Detected wiring mismatches\n'+problems,
-      'Serial output\n'+(execution.logs??[]).slice(-12).join('\n'),
+      'Serial output\n'+log,
       'Meter display: '+ui.reading.textContent+' '+ui['reading-unit'].textContent+' / '+ui['cursor-readout'].textContent,
       'Current sketch\n'+edit.value.slice(0,9500),
       'User request\n'+ui['bench-ai-request'].value.trim(),
@@ -297,6 +308,12 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort}
   };
   ui['debug-ai'].onclick=()=>{
     setAIIntent('diagnose');
+    const {project,stimulus}=context();
+    const missing=project.modules?.length ? benchSensors(project,stimulus).connections.filter(link=>link.present&&!link.matches) : [];
+    if(missing.length) {
+      const link=missing[0];
+      ui['bench-ai-evidence'].textContent='회로 검사 · '+describe(link.id)+' '+(link.actual?'오배선':'미연결')+' · 설계 단자 '+describe(link.expected);
+    }
     ui['bench-ai-request'].value='첨부한 계측·배선 증거와 현재 회로 로그를 비교해 원인과 복구 시험을 알려 주세요.';
     show('ai');
   };

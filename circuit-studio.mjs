@@ -6,7 +6,7 @@ import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 import {PRESETS as sensorScenarios} from './hardware-lab-model.mjs';
 import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs';
-import {mountCircuitDock,stateNames} from './circuit-dock.mjs';
+import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=28';
 const profiles=listBoards();
 const profileKey='embedlab-circuit-board-v2';
 let selectedBoard=defaultBoardChoice();
