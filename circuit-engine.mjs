@@ -1,5 +1,6 @@
 import {isConnectablePad} from './board-pinmap.mjs?v=23';
 import {H743_PROFILE, F446_PROFILE} from './board-profiles.mjs';
+import {breadboardNode} from './breadboard.mjs';
 
 export const GROUND = 'board.gnd';
 export const SUPPLY = 'board.3v3';
@@ -39,6 +40,7 @@ function padNodes(profile) {
 
 // Keep physical pin IDs for wiring and join equivalent pads in the solver.
 export function electricalNode(id, profile=H743_PROFILE) {
+  if (id?.startsWith('bb.')) return breadboardNode(id);
   if (!id || !Object.hasOwn(profile.pins,id)) return id;
   return padNodes(profile).get(id) ?? '';
 }
@@ -77,6 +79,8 @@ const LED = component('D1','led',1.9,80,50);
 const R = component('R1','resistor',330,57,22);
 export const PRESETS = {
   led: {label:'LED 켜기', parts:[R,LED], wires:[wire(SUPPLY,'R1.a'),wire('R1.b','D1.a')]},
+  breadboard: {label:'빵판 LED', parts:[{...R,holes:['bb.e9','bb.e12']},{...LED,holes:['bb.c12','bb.c13']}],
+    wires:[wire(SUPPLY,'bb.tp4'),wire('bb.tp8','bb.a9'),wire(GROUND,'bb.tn4'),wire('bb.tn8','bb.a13')]},
   pwm: {label:'PWM 파형', parts:[R,LED], wires:[wire(PWM,'R1.a'),wire('R1.b','D1.a'),wire('D1.b',GROUND)]},
   rc: {label:'RC 필터', parts:[component('R1','resistor',1000,57,22),component('C1','capacitor',1,80,49)], wires:[wire(PWM,'R1.a'),wire('R1.b','C1.a'),wire('C1.b',GROUND)]},
   blank: {label:'빈 회로', parts:[], wires:[]},
@@ -84,7 +88,7 @@ export const PRESETS = {
 
 export function createProject(preset = 'led') {
   const {parts,wires} = PRESETS[preset];
-  return {gpio:Object.create(null),parts:parts.map(part=>({...part})), wires:wires.map(link=>({...link})), power:true, duty:50, frequency:1000};
+  return {gpio:Object.create(null),parts:parts.map(part=>part.holes ? {...part,holes:[...part.holes]} : {...part}), wires:wires.map(link=>({...link})), power:true, duty:50, frequency:1000};
 }
 
 function sourceFault(drivers, common, duty) {
@@ -123,12 +127,14 @@ function compile(project,ammeter,pads=[]) {
   const profile=project.profile ?? H743_PROFILE;
   const node = id=>electricalNode(id,profile);
   const sources=outputSources(project,profile);
-  const wires = project.wires.map(({a,b})=>({a:node(a), b:node(b)}));
-  const probes=[...(ammeter??[]).map(node),...pads].filter(id=>id?.startsWith('gpio.'));
+  const mountedLeads=project.parts.flatMap(part=>(part.holes??[]).map((hole,index)=>wire(pinId(part,index?'b':'a'),hole)));
+  const wires = [...project.wires,...mountedLeads].map(({a,b})=>({a:node(a), b:node(b)}));
+  const terminalNode=id=>id?.startsWith('gpio.')||id?.startsWith('bbnet.');
+  const probes=[...(ammeter??[]).map(node),...pads].filter(terminalNode);
   const solveIds=[...BOARD_PINS.map(pin=>pin.id),...sources.filter(source=>source.rail).map(source=>source.id),
     ...project.parts.flatMap(part=>[pinId(part,'a'),pinId(part,'b')]),...probes];
-  const wiredGpio=wires.flatMap(({a,b})=>[a,b]).filter(id=>id?.startsWith('gpio.'));
-  const ids=[...new Set([...solveIds,...wiredGpio,...sources.map(source=>source.id)])];
+  const terminals=wires.flatMap(({a,b})=>[a,b]).filter(terminalNode);
+  const ids=[...new Set([...solveIds,...terminals,...sources.map(source=>source.id)])];
   const parent = new Map(ids.map(id=>[id,id]));
   function root(id) {
     let node = id;

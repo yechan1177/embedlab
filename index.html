@@ -7,7 +7,7 @@
 <title>EmbedLab · 회로 실습실</title>
 <meta name="description" content="브라우저에서 STM32 보드에 회로를 배선하고 멀티미터와 오실로스코프로 측정하는 실습실.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./circuit-studio.css?v=23">
+<link rel="stylesheet" href="./circuit-studio.css?v=24">
 <link rel="stylesheet" href="./nucleo-board.css?v=23">
 </head>
 <body>
@@ -17,18 +17,21 @@
 </header>
 <main>
   <section class="intro">
-    <div><h1>STM32 회로 실습실</h1><p>STM32 보드에 전선을 연결하고 전압과 파형을 측정합니다.</p></div>
+    <div><h1>STM32 회로 실습실</h1><p>STM32 보드와 빵판에 회로를 만들고 전압과 파형을 측정합니다.</p></div>
     <div class="related-labs" aria-label="다른 실습"><a class="sensor-link" href="./board-lab.html">센서 배선 실습</a><a class="sensor-link" href="./assignment3.html">고장 테스트</a><a class="sensor-link" href="./final-project.html">최종 프로젝트</a></div>
   </section>
   <section class="guide" aria-labelledby="guide-title">
     <span class="guide-icon" aria-hidden="true">▷</span><div><h2 id="guide-title">첫 실습: LED 켜기</h2><p id="guide-text">LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.</p></div>
     <button type="button" id="guide-measure" hidden>LED 전압 재기</button>
   </section>
-  <div class="desk">
+  <div class="desk" id="workbench-desk">
     <section class="panel circuit" aria-labelledby="circuit-title">
       <div class="panel-heading">
         <div><h2 id="circuit-title">회로 작업대</h2><p id="action" aria-live="polite">연결할 첫 번째 핀을 선택하세요.</p></div>
-        <button type="button" class="power" id="power" aria-pressed="true"><i></i><span>전원 켜짐</span></button>
+        <div class="bench-actions">
+          <button type="button" class="power" id="power" aria-pressed="true"><i></i><span>전원 켜짐</span></button>
+          <button type="button" id="fullscreen" aria-pressed="false">전체 화면</button>
+        </div>
       </div>
       <div class="board-toolbar">
         <label class="compact" for="bench-board">보드</label><select id="bench-board" aria-label="작업대 보드"></select>
@@ -37,32 +40,41 @@
         <a href="./firmware-ide.html" class="firmware-link">펌웨어 IDE</a>
       </div>
       <div class="toolbar">
-        <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
+        <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="breadboard">빵판 LED</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
         <label class="compact">부품 <select id="part-type"><option value="resistor">저항</option><option value="led">LED</option><option value="capacitor">커패시터</option></select></label>
         <button type="button" id="add-part">＋ 추가</button>
         <button type="button" id="undo" title="마지막에 연결한 전선 빼기">마지막 전선 빼기</button>
       </div>
       <div class="view-toolbar" aria-label="작업대 크기 조절">
+        <div class="bench-tools" role="group" aria-label="작업 도구">
+          <button type="button" data-bench-tool="wire" aria-pressed="true">배선·측정</button>
+          <button type="button" data-bench-tool="pan" aria-pressed="false" title="드래그해서 화면 이동 (Space + 드래그)">손 도구</button>
+          <button type="button" data-bench-tool="move" aria-pressed="false">부품 이동</button>
+        </div>
+        <div class="zoom-controls">
         <button type="button" id="zoom-out" aria-label="화면 축소">−</button>
-        <label>화면 확대 <select id="bench-zoom"><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option></select></label>
+        <select id="bench-zoom" aria-label="확대 비율"><option value=".75">75%</option><option value="1" selected>100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option><option value="2.5">250%</option><option value="3">300%</option></select>
         <button type="button" id="zoom-in" aria-label="화면 확대 한 단계">+</button>
+        </div>
+        <button type="button" id="fit-view">화면 맞춤</button>
         <details id="size-tools"><summary>보드·소자 크기</summary><div class="size-settings">
           <label>보드 <output id="board-size-value">100%</output><input id="board-size" type="range" min="60" max="180" step="10" value="100"></label>
           <label>소자 전체 <output id="parts-size-value">100%</output><input id="parts-size" type="range" min="65" max="155" step="5" value="100"></label>
           <button type="button" id="reset-size">기본 크기</button>
         </div></details>
       </div>
-      <div class="stage" id="stage" aria-label="가상 보드와 부품 배선 영역">
+      <div class="stage" id="stage" tabindex="0" role="region" aria-label="회로 작업 영역" data-tool="wire">
         <div class="zoom-extent" id="zoom-extent"><div class="zoom-layer" id="zoom-layer"><div class="plane"  id="plane"><svg class="wires" id="wires" aria-hidden="true"></svg>
         <div class="board nucleo-board" aria-label="NUCLEO-H743ZI2 보드 상면">
           <img class="pcb-image" src="./nucleo-h743zi2-pcb.svg" alt="" draggable="false">
           <div class="pad-overlay" id="board-pins"></div>
         </div>
+        <div id="breadboard" class="breadboard" role="group" aria-label="빵판 400홀"></div>
         <div id="components"></div></div></div></div>
       </div>
       <div class="stage-footer">
         <span id="connection-count">전선 2개</span>
-        <div><button type="button" class="text-button" id="angled" aria-pressed="false">입체 보기</button><button type="button" class="text-button" id="options-open">연결 목록</button></div>
+        <div><button type="button" class="text-button" id="options-open">연결 목록</button></div>
       </div>
       <div class="pin-actions">
         <span>자주 쓰는 핀</span>
@@ -108,7 +120,7 @@
 </main>
 
 <dialog id="help" aria-labelledby="help-title"><form method="dialog"><div class="dialog-heading"><h2 id="help-title">실습실 사용 방법</h2><button aria-label="닫기">✕</button></div></form>
-  <ol><li><b>배선</b> · 첫 핀과 다음 핀을 차례로 누르거나 핀에서 핀으로 선을 끌어주세요. 부품을 옮기려면 이름 부분을 드래그하세요.</li><li><b>직류 전압</b> · 빨강 프로브를 측정할 핀에, 검정 COM을 기준 핀에 꽂으세요. 전류는 전선을 하나 빼고 그 사이에 두 프로브를 이어 측정하세요. 저항이나 도통을 확인할 때는 작업대 전원을 끄세요.</li><li><b>파형</b> · PWM 예제를 열고 CH1을 보드 PWM 핀에 꽂으세요. CH2는 저항 뒤에 꽂아 두 파형을 비교할 수 있습니다. 기준 GND를 확인하세요.</li></ol>
+  <ol><li><b>배선</b> · 핀이나 빵판 구멍을 두 곳 누르거나 한 단자에서 다른 단자로 드래그합니다.</li><li><b>빵판</b> · 부품 이동을 고르고 부품을 원하는 구멍에 놓습니다. 부품 이름을 누른 뒤 시작 구멍을 눌러도 됩니다. 같은 번호의 A–E 구멍과 F–J 구멍은 각각 한 묶음입니다. 전원 레일에는 보드에서 전원을 연결합니다.</li><li><b>화면 이동</b> · 손 도구를 고르고 화면을 드래그합니다. 화면 맞춤을 누르면 처음 위치로 돌아갑니다.</li><li><b>직류 전압</b> · 빨강 프로브를 측정할 핀에, 검정 COM을 기준 핀에 꽂으세요. 전류는 전선을 하나 빼고 그 사이에 두 프로브를 이어 측정하세요. 저항이나 도통을 확인할 때는 작업대 전원을 끄세요.</li><li><b>파형</b> · PWM 예제를 열고 CH1을 보드 PWM 핀에 꽂으세요. CH2는 저항 뒤에 꽂아 두 파형을 비교할 수 있습니다. 기준 GND를 확인하세요.</li></ol>
   <p><b>GPIO 설정</b>에서 핀을 고르고 입력, LOW 또는 HIGH로 바꿀 수 있습니다. 입력 핀의 전압은 연결한 회로에서 결정됩니다. 예제를 바꾸면 그 예제의 배선과 핀 설정이 적용됩니다.</p>
   <p>회로 전압과 파형은 연결한 핀과 부품값으로 계산합니다. 보드에 표시된 3.3 V, 5 V, GPIO와 지정 PWM 신호를 사용할 수 있습니다.</p>
 </dialog>
@@ -133,8 +145,8 @@
   <h3>전선</h3><div class="connection-list" id="connection-list"></div>
 </dialog>
 <dialog id="part-edit" aria-labelledby="part-title"><form id="part-form"><div class="dialog-heading"><h2 id="part-title">부품 설정</h2><button type="button" id="cancel-part" aria-label="닫기">✕</button></div>
-  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label><div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="submit" class="primary">적용</button></div></form>
+  <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label><div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="button" id="unmount-part" hidden>빵판에서 빼기</button><button type="submit" class="primary">적용</button></div></form>
 </dialog>
-<script type="module" src="./circuit-studio.mjs?v=23"></script>
+<script type="module" src="./circuit-studio.mjs?v=24"></script>
 </body>
 </html>

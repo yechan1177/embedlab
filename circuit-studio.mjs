@@ -1,6 +1,7 @@
 import {
   GROUND, SUPPLY, SUPPLY_5V, PWM, REF_VOLTAGE, PARTS, createProject, pinId, simulateCircuit, resistance, voltage, electricalNode, pinMode, setPinMode,
-} from './circuit-engine.mjs?v=23';
+} from './circuit-engine.mjs?v=24';
+import {breadboardNode, footprint, holeId, holeLabel, railColumns, railRows, readHole, terminalColumns, terminalRows} from './breadboard.mjs';
 import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 const profiles=listBoards();
@@ -31,6 +32,8 @@ function prepareProject(preset) {
 
 const byId = id => document.getElementById(id);
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el=>[el.id,el]));
+const desk=ui['workbench-desk'];
+desk.append(ui.help,ui.pinmap,ui.options,ui['part-edit']);
 const colors = ['#5a78e9','#648cf3','#4fbf99','#c78a4a','#a373d6','#29a5ac'];
 const probeColors = {red:'#d84962',black:'#35435a',ch1:'#38bd9a',ch2:'#eca953','scope-gnd':'#637386'};
 const probeLabels = {red:'빨강 +',black:'검정 COM',ch1:'CH1',ch2:'CH2','scope-gnd':'기준 GND'};
@@ -43,6 +46,13 @@ let tool = 'dmm';
 let editing = null;
 let drag = null;
 let pinDrag = null;
+let benchTool = 'wire';
+let holdingSpace = false;
+let panGesture = null;
+let viewOffset = {x:0,y:0};
+let pickedPart = null;
+let dropHint = '';
+let benchLayout;
 let suppressClick = false;
 let analysis, dmmValue, plotted = [];
 let updatePending = false;
@@ -52,6 +62,7 @@ function defaults() {
 }
 
 function name(id) {
+  if (readHole(id)) return '빵판 '+holeLabel(id);
   if (Object.hasOwn(profile.pins,id)) return describeProfilePad(profile.pins[id]);
   const [partId,end] = id.split('.');
   const part = project.parts.find(item=>item.id===partId);
@@ -127,6 +138,9 @@ function selectBoard(id,reset=false) {
   if(!reset || id!==selectedBoard) circuits.set(selectedBoard,{project,preset,probes,tool});
   selectedBoard=id;
   profile=profiles[id];
+  pickedPart=null;
+  dropHint='';
+  chooseBenchTool('wire');
   const compatible=profile.bindings.pwm || !['pwm','rc'].includes(preset) ? preset : 'led';
   const saved=reset ? null : circuits.get(id);
   preset=saved?.preset ?? compatible;
@@ -139,10 +153,48 @@ function selectBoard(id,reset=false) {
   selectTool(saved?.tool ?? (['pwm','rc'].includes(preset)?'scope':'dmm'));
   renderBoard();
   renderComponents();
-  ui.stage.scrollTo(0,0);
+  resetView(false);
   boardMessage(profile.name+' · '+(saved?'이전에 작업한 배선을 불러왔습니다.':'선택한 보드에서 회로를 열었습니다.'));
   rememberBoardChoice(id);
   try {localStorage.setItem(profileKey,id);} catch {}
+}
+
+function renderBreadboard() {
+  const contents=[];
+  function mark(text,x,y,className='') {
+    const label=document.createElement('span');
+    label.className='bread-mark '+className;
+    label.textContent=text;
+    label.style.setProperty('--column',x);
+    label.style.setProperty('--row',y);
+    label.setAttribute('aria-hidden','true');
+    contents.push(label);
+  }
+  function addHole(row,column,x,y) {
+    const id=holeId(row,column);
+    const hole=makePin(id,'','빵판 '+holeLabel(id));
+    hole.classList.add('bread-hole');
+    hole.dataset.net=breadboardNode(id);
+    hole.tabIndex=id==='bb.a1'?0:-1;
+    hole.style.setProperty('--column',x);
+    hole.style.setProperty('--row',y);
+    contents.push(hole);
+  }
+  for (const [index,row] of [...terminalRows].entries()) {
+    const y=4.6+index+(index>=5?1:0);
+    mark(row.toUpperCase(),.78,y);
+    for (let column=1;column<=terminalColumns;column++) addHole(row,column,column+.8,y);
+  }
+  for (const column of [1,5,10,15,20,25,30]) {
+    mark(column,column+.8,3.3);
+    mark(column,column+.8,15.8);
+  }
+  for (const [index,row] of railRows.entries()) {
+    const y=[1,2.08,17,18.08][index];
+    mark(row[1]==='p'?'+':'−',1,y,row[1]==='p'?'rail-plus':'rail-minus');
+    for (let column=1;column<=railColumns;column++) addHole(row,column,2.6+(column-1)*1.12,y);
+  }
+  ui.breadboard.replaceChildren(...contents);
 }
 
 function renderComponents() {
@@ -152,14 +204,12 @@ function renderComponents() {
     card.className='component';
     card.dataset.part=part.id;
     card.dataset.kind=part.kind;
-    card.style.left=part.x+'%';
-    card.style.top=part.y+'%';
     card.style.setProperty('--component-scale',(part.scale ?? 100)/100);
     const top=document.createElement('div');
     top.className='part-top';
     const grip=button(part.id + ' ' + info.label,'part-grip');
     grip.dataset.grip=part.id;
-    grip.title='드래그하여 이동';
+    grip.title='드래그하거나 눌러 부품 이동';
     const edit=button('···','part-edit');
     edit.dataset.edit=part.id;
     edit.setAttribute('aria-label',part.id+' 부품 설정');
@@ -175,6 +225,7 @@ function renderComponents() {
     const value=document.createElement('small');
     value.className='part-value';
     value.textContent=part.value+' '+info.unit;
+    positionPart(part,card);
     card.append(top,body,value);
     return card;
   }));
@@ -184,20 +235,30 @@ function renderComponents() {
 function localPoint(x,y) {
   const layer=ui['zoom-layer'].getBoundingClientRect();
   const scale=+ui['bench-zoom'].value;
-  const px=(x-layer.left)/scale, py=(y-layer.top)/scale;
-  if (ui.stage.dataset.view!=='angled') return [px,py];
-  const cx=ui.plane.clientWidth/2, cy=ui.plane.clientHeight/2;
-  // CSS rotates the plane without perspective, so the screen projection is affine.
-  const transform=new DOMMatrix(getComputedStyle(ui.plane).transform);
-  const projected=new DOMMatrix([transform.m11,transform.m12,transform.m21,transform.m22,transform.m41,transform.m42]);
-  const local=projected.inverse().transformPoint(new DOMPoint(px-cx,py-cy));
-  return [local.x+cx,local.y+cy];
+  return [(x-layer.left)/scale,(y-layer.top)/scale];
+}
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+
+function positionPart(part,card) {
+  if (!benchLayout || !part) return;
+  const {tray,partSpan}=benchLayout;
+  const [a,b]=(part.holes??[]).map(coord);
+  const mounted=Boolean(a&&b);
+  const span=mounted ? b[0]-a[0] : partSpan;
+  const x=mounted ? (a[0]+b[0])/2 : part.onCanvas ? part.x*ui.plane.clientWidth/100 : tray.x+(part.x-18)*tray.width/64;
+  const y=mounted ? a[1] : part.onCanvas ? part.y*ui.plane.clientHeight/100 : tray.y+(part.y-11)*tray.height/77;
+  card.style.setProperty('--lead-span',span+'px');
+  card.style.left=x+'px';
+  card.style.top=y+'px';
+  card.dataset.mounted=String(mounted);
+  card.classList.toggle('part-picked',part===pickedPart);
 }
 function coord(pin) {
   const rect=ui.stage.querySelector('[data-pin="'+pin+'"]')?.getBoundingClientRect();
   return rect ? localPoint(rect.x+rect.width/2,rect.y+rect.height/2) : null;
 }
 function exitDirection(pin) {
+  if (readHole(pin)) return 1;
   return pin.endsWith('.a') || (profile===H743_PROFILE && ['CN7','CN10','CN12'].includes(profile.pins[pin]?.header)) ? -1 : 1;
 }
 function plotWire(start,end,color,index,preview=false) {
@@ -261,11 +322,15 @@ function renderWires() {
 
 function renderProbesAndHint() {
   const pins=ui.stage.querySelectorAll('.pin');
+  const mounted=new Set(project.parts.flatMap(part=>part.holes??[]));
+  const selectedNet=breadboardNode(firstPin);
   for (const pin of pins) {
     const id=pin.dataset.pin;
     if (pin.dataset.pinKind==='gpio') pin.dataset.gpioMode=pinMode(project,id);
     pin.setAttribute('aria-pressed',id===firstPin);
     pin.classList.toggle('wired',project.wires.some(({a,b})=>a===id||b===id));
+    pin.classList.toggle('occupied',mounted.has(id));
+    pin.classList.toggle('linked-hole',Boolean(selectedNet&&pin.dataset.net===selectedNet));
     const guidePin=firstPin==='D1.b'?physicalId(GROUND):circuitNode(firstPin)===GROUND?'D1.b':!firstPin?'D1.b':'';
     pin.classList.toggle('guide-pin',preset==='led' && !activeProbe && id===guidePin && !(analysis?.led.D1>.0001));
     const activeChannels=tool==='dmm'?['red','black']:['ch1','ch2','scope-gnd'];
@@ -287,7 +352,10 @@ function renderProbesAndHint() {
     const guide=firstPin==='D1.b' && id===physicalId(GROUND);
     shortcut.classList.toggle('guide-shortcut',preset==='led' && guide && !activeProbe);
   }
-  ui.action.textContent=activeProbe ?
+  ui.action.textContent=benchTool==='pan' ? '작업 영역을 드래그해 화면을 이동하세요.' :
+    benchTool==='move' ? dropHint || (pickedPart ? pickedPart.id+'의 첫 다리를 꽂을 구멍을 선택하세요.' :
+      '부품을 드래그하거나 이름을 누른 뒤 꽂을 구멍을 선택하세요.') :
+    activeProbe ?
     probeLabels[activeProbe]+' 프로브를 꽂을 핀을 선택하세요.' :
     firstPin ? name(firstPin)+'에 연결할 두 번째 핀을 선택하세요.' :
     '핀 두 개를 차례로 누르거나 드래그해 연결하세요.';
@@ -297,6 +365,7 @@ function updateGuide() {
   const ready=analysis && (analysis.led.D1 ?? 0)>.0001;
   const messages={
     led:{title:'첫 실습: LED 켜기',body:ready?'LED가 켜졌습니다. 이제 LED의 두 단자 사이 전압을 측정할 수 있습니다.':'LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.'},
+    breadboard:{title:'빵판에서 LED 켜기',body:ready?'LED가 켜졌습니다. 전원이 연결된 + 레일의 다른 구멍에서도 전압을 측정해 보세요.':'보드 전원과 접지가 각 레일에 연결되어 있는지 확인하세요.'},
     pwm:{title:'PWM 파형 보기',body:'<b>켜짐 비율</b>을 바꾸면 1번 파형의 전압이 높은 구간이 달라집니다.'},
     rc:{title:'커패시터의 충전과 방전',body:'<b>CH2</b>를 C1의 <b>1</b>번에 꽂아 PWM과 충·방전 파형을 비교하세요.'},
     blank:{title:'회로 만들기',body:'부품을 골라 추가하고, 핀 두 개를 연결해 전류가 흐를 경로를 만들어 보세요.'},
@@ -460,6 +529,81 @@ function requestUpdate() {
 }
 
 function clearChoice() {firstPin='';activeProbe='';}
+function updatePointerTool() {
+  ui.stage.dataset.tool=holdingSpace ? 'pan' : benchTool;
+}
+function chooseBenchTool(next) {
+  if (next!==benchTool) {
+    clearChoice();
+    pickedPart=null;
+    dropHint='';
+  }
+  benchTool=next;
+  updatePointerTool();
+  for (const control of document.querySelectorAll('[data-bench-tool]')) {
+    control.setAttribute('aria-pressed',String(control.dataset.benchTool===next));
+  }
+  for (const part of project.parts) {
+    ui.components.querySelector('[data-part="'+part.id+'"]')?.classList.toggle('part-picked',pickedPart===part);
+  }
+  requestUpdate();
+}
+
+function markFootprint(holes=[]) {
+  for (const hole of ui.breadboard.querySelectorAll('.drop-hole')) hole.classList.remove('drop-hole');
+  for (const id of holes) ui.breadboard.querySelector('[data-pin="'+id+'"]')?.classList.add('drop-hole');
+}
+
+function mountingHoles(part,anchor) {
+  const holes=footprint(part.kind,anchor);
+  if (!holes) return null;
+  const occupied=new Set(project.parts.filter(item=>item!==part).flatMap(item=>item.holes??[]));
+  for (const {a,b} of project.wires) {occupied.add(a);occupied.add(b);}
+  return holes.some(hole=>occupied.has(hole)) ? null : holes;
+}
+
+function mountPart(part,anchor) {
+  const holes=mountingHoles(part,anchor);
+  if (holes) {
+    part.holes=holes;
+    pickedPart=null;
+    dropHint=part.id+' 장착 위치 · '+holes.map(holeLabel).join(', ');
+    positionPart(part,ui.components.querySelector('[data-part="'+part.id+'"]'));
+  } else {
+    dropHint='빵판에서 두 다리가 들어갈 빈 구멍을 선택하세요.';
+  }
+  requestUpdate();
+  return Boolean(holes);
+}
+
+function holeAt(event) {
+  return document.elementsFromPoint(event.clientX,event.clientY).find(element=>element.classList.contains('bread-hole'))?.dataset.pin;
+}
+
+function pinAt(event) {
+  return event.target.closest('[data-pin]') ?? (event.target.closest('[data-wire]') ?
+    document.elementsFromPoint(event.clientX,event.clientY).find(element=>element.matches('[data-pin]')) : null);
+}
+
+function setPan(x,y) {
+  const limitX=Math.max(0,ui.stage.clientWidth-56);
+  const limitY=Math.max(0,ui.stage.clientHeight-56);
+  viewOffset={x:clamp(x,-limitX,limitX),y:clamp(y,-limitY,limitY)};
+  ui['zoom-layer'].style.translate=viewOffset.x+'px '+viewOffset.y+'px';
+}
+
+function viewOrigin() {
+  return {x:viewOffset.x-ui.stage.scrollLeft,y:viewOffset.y-ui.stage.scrollTop};
+}
+
+function moveView(x,y) {
+  ui.stage.scrollTo(Math.max(0,-x),Math.max(0,-y));
+  setPan(x+ui.stage.scrollLeft,y+ui.stage.scrollTop);
+}
+
+for (const control of document.querySelectorAll('[data-bench-tool]')) {
+  control.addEventListener('click',()=>chooseBenchTool(control.dataset.benchTool));
+}
 function connect(a,b) {
   if (a!==b && !project.wires.some(wire=>wire.a===a&&wire.b===b||wire.a===b&&wire.b===a)) project.wires.push({a,b});
   clearChoice();
@@ -494,6 +638,7 @@ function clearComponent(part) {
   project.wires=project.wires.filter(({a,b})=>!remove.includes(a)&&!remove.includes(b));
   project.parts=project.parts.filter(item=>item!==part);
   for (const key of Object.keys(probes)) if (remove.includes(probes[key])) probes[key]='';
+  if (pickedPart===part) pickedPart=null;
   clearChoice();
 }
 function editPart(id) {
@@ -503,6 +648,7 @@ function editPart(id) {
   ui['value-label'].textContent='값 ('+info.unit+')';
   Object.assign(ui['part-value'],{min:info.min,max:info.max,step:'any',value:editing.value});
   ui['part-scale'].value=editing.scale ?? 100;
+  ui['unmount-part'].hidden=!editing.holes;
   ui['part-edit'].showModal();
 }
 function removeWire(index) {
@@ -512,56 +658,110 @@ function removeWire(index) {
 }
 
 ui.stage.addEventListener('click',event=>{
-  if (suppressClick) {suppressClick=false;return;}
-  const pin=event.target.closest('[data-pin]');
+  if (suppressClick && event.detail) {suppressClick=false;return;}
+  const pin=pinAt(event);
   const edit=event.target.closest('[data-edit]');
+  const grip=event.target.closest('[data-grip]');
+  const card=event.target.closest('[data-part]');
   const wire=event.target.closest('[data-wire]');
-  if (pin) choosePin(pin.dataset.pin);
-  else if (edit) editPart(edit.dataset.edit);
+  if (benchTool==='pan' || holdingSpace) return;
+  if (edit) editPart(edit.dataset.edit);
+  else if (grip || (benchTool==='move'&&card)) {
+    chooseBenchTool('move');
+    pickedPart=project.parts.find(part=>part.id===card.dataset.part);
+    dropHint='';
+    chooseBenchTool('move');
+  } else if (benchTool==='move') {
+    if (pickedPart && pin?.classList.contains('bread-hole')) mountPart(pickedPart,pin.dataset.pin);
+  } else if (pin) choosePin(pin.dataset.pin);
+  else if (card) editPart(card.dataset.part);
   else if (wire) removeWire(Number(wire.dataset.wire));
   else {clearChoice();requestUpdate();}
 });
 ui.stage.addEventListener('pointerdown',event=>{
-  if (event.button!==0) return;
+  if (panGesture || drag || pinDrag || (event.button!==0&&event.button!==1)) return;
   suppressClick=false;
+  if (benchTool==='pan' || holdingSpace || event.button===1) {
+    panGesture={pointer:event.pointerId,x:event.clientX,y:event.clientY,origin:viewOrigin()};
+    ui.stage.setPointerCapture(event.pointerId);
+    ui.stage.dataset.panning='true';
+    event.preventDefault();
+    return;
+  }
+  const pin=pinAt(event);
+  const card=event.target.closest('[data-part]');
   const grip=event.target.closest('[data-grip]');
-  const pin=event.target.closest('[data-pin]');
-  if (grip) {
-    const part=project.parts.find(item=>item.id===grip.dataset.grip);
-    drag={part,original:{x:part.x,y:part.y},start:localPoint(event.clientX,event.clientY),card:grip.closest('[data-part]')};
-    grip.setPointerCapture(event.pointerId);
-  } else if (pin && !activeProbe && circuitNode(pin.dataset.pin)) {
-    pinDrag={id:pin.dataset.pin,start:[event.clientX,event.clientY],point:null};
+  if (card && (grip || benchTool==='move'&&!event.target.closest('[data-edit]'))) {
+    const part=project.parts.find(item=>item.id===card.dataset.part);
+    const [x,y]=localPoint(event.clientX,event.clientY);
+    drag={pointer:event.pointerId,part,card,x,y,left:parseFloat(card.style.left),top:parseFloat(card.style.top),moved:false};
+    (grip??card).setPointerCapture(event.pointerId);
+  } else if (benchTool==='wire' && pin && !activeProbe && circuitNode(pin.dataset.pin)) {
+    pinDrag={pointer:event.pointerId,id:pin.dataset.pin,start:[event.clientX,event.clientY],point:null};
     pin.setPointerCapture(event.pointerId);
   }
 });
 ui.stage.addEventListener('pointermove',event=>{
-  if (drag) {
-    const {start,part,original,card}=drag;
-    const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
+  if (panGesture?.pointer===event.pointerId) {
+    moveView(panGesture.origin.x+event.clientX-panGesture.x,panGesture.origin.y+event.clientY-panGesture.y);
+  } else if (drag?.pointer===event.pointerId) {
     const [x,y]=localPoint(event.clientX,event.clientY);
-    part.x=clamp(original.x+(x-start[0])*100/ui.plane.clientWidth,18,82);
-    part.y=clamp(original.y+(y-start[1])*100/ui.plane.clientHeight,11,88);
-    card.style.left=part.x+'%';
-    card.style.top=part.y+'%';
-    card.style.setProperty('--component-scale',(part.scale ?? 100)/100);
+    if (!drag.moved && Math.hypot(x-drag.x,y-drag.y)<4) return;
+    drag.moved=true;
+    drag.card.style.left=clamp(drag.left+x-drag.x,32,ui.plane.clientWidth-32)+'px';
+    drag.card.style.top=clamp(drag.top+y-drag.y,26,ui.plane.clientHeight-32)+'px';
+    markFootprint(mountingHoles(drag.part,holeAt(event))??[]);
     renderWires();
-  } else if (pinDrag && Math.hypot(event.clientX-pinDrag.start[0],event.clientY-pinDrag.start[1])>7) {
+  } else if (pinDrag?.pointer===event.pointerId && Math.hypot(event.clientX-pinDrag.start[0],event.clientY-pinDrag.start[1])>7) {
     pinDrag.point=localPoint(event.clientX,event.clientY);
     renderWires();
   }
 });
-ui.stage.addEventListener('pointerup',event=>{
-  if (pinDrag?.point) {
-    const pin=document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-pin]');
+function endPointer(event,canceled=false) {
+  if (panGesture?.pointer===event.pointerId) {
+    panGesture=null;
+    delete ui.stage.dataset.panning;
+    suppressClick=!canceled;
+    return;
+  }
+  if (drag?.pointer===event.pointerId) {
+    const {part,card,moved}=drag;
+    drag=null;
+    markFootprint();
+    if (canceled) positionPart(part,card);
+    else if (moved) {
+      chooseBenchTool('move');
+      pickedPart=null;
+      const target=holeAt(event);
+      if (target) {
+        if (!mountPart(part,target)) positionPart(part,card);
+      } else {
+        delete part.holes;
+        part.onCanvas=true;
+        part.x=parseFloat(card.style.left)*100/ui.plane.clientWidth;
+        part.y=parseFloat(card.style.top)*100/ui.plane.clientHeight;
+        dropHint='';
+        positionPart(part,card);
+      }
+      suppressClick=true;
+      requestUpdate();
+    }
+  }
+  if (pinDrag?.pointer===event.pointerId && pinDrag.point && !canceled) {
+    const pin=document.elementsFromPoint(event.clientX,event.clientY).find(element=>element.matches('[data-pin]'));
     if (pin && inspectPad(pin.dataset.pin)) connect(pinDrag.id,pin.dataset.pin);
     suppressClick=true;
   }
-  drag=null;pinDrag=null;renderWires();
-});
-ui.stage.addEventListener('pointercancel',()=>{drag=null;pinDrag=null;renderWires();});
+  if (pinDrag?.pointer===event.pointerId) pinDrag=null;
+  renderWires();
+}
+ui.stage.addEventListener('pointerup',event=>endPointer(event));
+ui.stage.addEventListener('pointercancel',event=>endPointer(event,true));
 
 ui.preset.addEventListener('change',()=>{
+  pickedPart=null;
+  dropHint='';
+  chooseBenchTool('wire');
   preset=ui.preset.value;
   project=prepareProject(preset);
   probes=defaults();
@@ -589,6 +789,12 @@ ui['add-part'].addEventListener('click',()=>{
   renderComponents();
 });
 ui['cancel-part'].addEventListener('click',()=>ui['part-edit'].close());
+ui['unmount-part'].addEventListener('click',()=>{
+  delete editing.holes;
+  delete editing.onCanvas;
+  ui['part-edit'].close();
+  renderComponents();
+});
 ui['part-form'].addEventListener('submit',event=>{
   event.preventDefault();
   editing.value=ui['part-value'].valueAsNumber;
@@ -605,11 +811,13 @@ ui['remove-part'].addEventListener('click',()=>{
 
 for (const control of document.querySelectorAll('[data-meter]')) control.addEventListener('click',()=>selectTool(control.dataset.meter));
 for (const control of document.querySelectorAll('[data-probe]')) control.addEventListener('click',()=>{
+  chooseBenchTool('wire');
   firstPin='';
   activeProbe=activeProbe===control.dataset.probe?'':control.dataset.probe;
   requestUpdate();
 });
 ui['guide-measure'].addEventListener('click',()=>{
+  chooseBenchTool('wire');
   selectTool('dmm');
   ui['dmm-mode'].value='voltage';
   activeProbe='red';
@@ -712,8 +920,73 @@ for (const [key,setup] of [['help',null],['options',renderConnectionList]]) {
   byId(key+'-open').addEventListener('click',()=>{setup?.();byId(key).showModal();});
 }
 document.addEventListener('keydown',event=>{
-  if (event.key==='Escape') {clearChoice();requestUpdate();}
+  if (event.key==='Escape') {
+    if (document.querySelector('dialog[open]')) return;
+    if (desk.classList.contains('is-expanded') && !document.fullscreenElement) setExpanded(false);
+    clearChoice();
+    pickedPart=null;
+    dropHint='';
+    chooseBenchTool(benchTool);
+  }
+  if (event.code==='Space' && event.target===ui.stage) {
+    event.preventDefault();
+    holdingSpace=true;
+    updatePointerTool();
+  }
+  if (event.target===ui.stage && (benchTool==='pan'||holdingSpace)) {
+    const offsets={ArrowUp:[0,40],ArrowDown:[0,-40],ArrowLeft:[40,0],ArrowRight:[-40,0]};
+    const step=offsets[event.key];
+    if (step) {
+      event.preventDefault();
+      const {x,y}=viewOrigin();
+      moveView(x+step[0],y+step[1]);
+    }
+  }
 });
+function releaseSpace() {holdingSpace=false;updatePointerTool();}
+document.addEventListener('keyup',event=>{if (event.code==='Space') releaseSpace();});
+window.addEventListener('blur',releaseSpace);
+
+ui.breadboard.addEventListener('keydown',event=>{
+  const pin=event.target.closest('.bread-hole');
+  if (!pin) return;
+  const {row,column}=readHole(pin.dataset.pin);
+  const rows=railRows.slice(0,2).concat([...terminalRows],railRows.slice(2));
+  const rowShift={ArrowUp:-1,ArrowDown:1};
+  const columnShift={ArrowLeft:-1,ArrowRight:1};
+  if (!(event.key in rowShift || event.key in columnShift)) return;
+  event.preventDefault();
+  const nextRow=rows[clamp(rows.indexOf(row)+(rowShift[event.key]??0),0,rows.length-1)];
+  const nextColumn=clamp(column+(columnShift[event.key]??0),1,nextRow.length===2?railColumns:terminalColumns);
+  const next=ui.breadboard.querySelector('[data-pin="'+holeId(nextRow,nextColumn)+'"]');
+  ui.breadboard.querySelector('.bread-hole[tabindex="0"]').tabIndex=-1;
+  next.tabIndex=0;
+  next.focus();
+});
+
+function setExpanded(expanded) {
+  desk.classList.toggle('is-expanded',expanded);
+  document.body.classList.toggle('bench-expanded',expanded);
+  ui.fullscreen.textContent=expanded?'전체 화면 닫기':'전체 화면';
+  ui.fullscreen.setAttribute('aria-pressed',String(expanded));
+}
+document.addEventListener('fullscreenchange',()=>{
+  setExpanded(document.fullscreenElement===desk);
+  if (document.fullscreenElement!==desk) desk.scrollTop=0;
+});
+ui.fullscreen.addEventListener('click',async()=>{
+  if (desk.classList.contains('is-expanded')) {
+    if (document.fullscreenElement===desk) await document.exitFullscreen();
+    else setExpanded(false);
+    return;
+  }
+  if (document.fullscreenEnabled && desk.requestFullscreen) {
+    try {await desk.requestFullscreen();return;}
+    catch { /* Embedded or restricted browsers can use the in-page view. */ }
+  }
+  setExpanded(true);
+});
+
 ui.preset.addEventListener('change',()=>{ui['add-part'].disabled=false;});
 function setGeometry(keepCenter=true) {
   const stage=ui.stage;
@@ -724,12 +997,30 @@ function setGeometry(keepCenter=true) {
   const centerX=(stage.scrollLeft+width/2)/previous;
   const centerY=(stage.scrollTop+viewportHeight/2)/previous;
   const boardScale=+ui['board-size'].value/100;
-  const boardWidth=Math.min(width*.38,231, (viewportHeight-38)*boardRatio)*boardScale;
-  const height=Math.max(viewportHeight,Math.ceil(boardWidth/boardRatio+36));
-  Object.assign(ui['zoom-extent'].style,{width:Math.ceil(width*zoom)+'px',height:Math.ceil(height*zoom)+'px'});
-  Object.assign(ui['zoom-layer'].style,{width:width+'px',height:height+'px',transform:'scale('+zoom+')'});
+  const narrow=width<570;
+  const boardWidth=Math.min(narrow?width*.83*boardRatio:width*.29,233,355*boardRatio)*boardScale;
+  const boardHeight=boardWidth/boardRatio;
+  const boardLeft=narrow?Math.max(7,(width-boardHeight)/2):Math.max(14,width*.045);
+  const gap=Math.max(16,width*.043);
+  const pitch=clamp((width-(narrow?0:boardLeft+boardWidth+gap)-18)/32,6,narrow?10:11.5);
+  const breadWidth=pitch*32;
+  const breadHeight=pitch*19.1;
+  const breadLeft=narrow?(width-breadWidth)/2:boardLeft+boardWidth+gap+Math.max(0,(width-boardLeft-boardWidth-gap-breadWidth-18)/2);
+  const breadTop=narrow?boardWidth+34:Math.max(24,(viewportHeight-breadHeight-134)/2);
+  const height=Math.max(viewportHeight,Math.ceil(narrow?boardWidth+30:boardHeight+30),Math.ceil(breadTop+breadHeight+122));
+  const sceneWidth=Math.max(width,Math.ceil(narrow?boardLeft+boardHeight+12:breadLeft+breadWidth+12));
+  benchLayout={tray:{x:breadLeft+32,y:breadTop+breadHeight+31,width:breadWidth-64,height:69},partSpan:clamp(pitch*3.3,31,43)};
+  Object.assign(ui['zoom-extent'].style,{width:Math.ceil(sceneWidth*zoom)+'px',height:Math.ceil(height*zoom)+'px'});
+  Object.assign(ui['zoom-layer'].style,{width:sceneWidth+'px',height:height+'px',transform:'scale('+zoom+')'});
   ui.plane.style.setProperty('--board-width',boardWidth+'px');
+  ui.plane.style.setProperty('--board-left',boardLeft+'px');
+  ui.plane.style.setProperty('--board-top',(narrow?boardWidth+14:Math.max(14,(height-boardHeight)/2))+'px');
+  ui.plane.style.setProperty('--board-angle',narrow?'-90deg':'0deg');
   ui.plane.style.setProperty('--parts-scale',+ui['parts-size'].value/100);
+  Object.assign(ui.breadboard.style,{left:breadLeft+'px',top:breadTop+'px'});
+  ui.breadboard.style.setProperty('--pitch',pitch+'px');
+  for (const card of ui.components.children) positionPart(project.parts.find(part=>part.id===card.dataset.part),card);
+  setPan(viewOffset.x,viewOffset.y);
   stage.dataset.zoom=zoom;
   if(keepCenter && zoom!==previous) stage.scrollTo(centerX*zoom-width/2,centerY*zoom-viewportHeight/2);
   ui['board-size-value'].value=ui['board-size'].value+'%';
@@ -738,6 +1029,13 @@ function setGeometry(keepCenter=true) {
   ui['zoom-in'].disabled=select.selectedIndex===select.length-1;
   ui['zoom-out'].disabled=select.selectedIndex===0;
   renderWires();
+}
+
+function resetView(resetZoom=true) {
+  if (resetZoom) ui['bench-zoom'].value='1';
+  setPan(0,0);
+  ui.stage.scrollTo(0,0);
+  if (resetZoom) setGeometry(false);
 }
 
 fillBoardChoices(ui['bench-board'],profiles,selectedBoard);
@@ -762,22 +1060,14 @@ for(const [id,delta] of [['zoom-out',-1],['zoom-in',1]]) ui[id].addEventListener
   setGeometry();
 });
 for(const id of ['bench-zoom','board-size','parts-size']) ui[id].addEventListener('input',()=>setGeometry());
+ui['fit-view'].addEventListener('click',()=>resetView());
 ui['reset-size'].addEventListener('click',()=>{
-  ui['bench-zoom'].value='1';
   ui['board-size'].value='100';ui['parts-size'].value='100';
-  setGeometry(false);
-  ui.stage.scrollTo(0,0);
+  resetView();
 });
 new ResizeObserver(()=>{setGeometry(false);drawScope();}).observe(ui.stage);
 new ResizeObserver(drawScope).observe(ui['scope-chart']);
 if(!profile.bindings.pwm) ui.preset.value='led';
+renderBreadboard();
 renderBoard();
 renderComponents();
-
-ui.angled.addEventListener('click',()=>{
-  const tilted=ui.stage.dataset.view!=='angled';
-  ui.stage.dataset.view=tilted?'angled':'flat';
-  ui.angled.setAttribute('aria-pressed',tilted);
-  ui.angled.textContent=tilted?'위에서 보기':'입체 보기';
-  renderWires();
-});
