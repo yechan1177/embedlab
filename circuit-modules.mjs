@@ -1,7 +1,7 @@
 import {MODULES, EXPECTED_WIRES, DEFAULT_STIMULUS, simulateHardware} from './hardware-lab-model.mjs';
 import {DEFAULT_BOARD_ID, getBoard} from './hardware-registry.mjs';
 import {SIGNAL_ROLES} from './board-profiles.mjs';
-import {createProject, pinMode, electricalNode, sameIdealNet, REF_VOLTAGE, GROUND, simulateCircuit, voltage} from './circuit-engine.mjs?v=25';
+import {createProject, pinMode, electricalNode, sameIdealNet, REF_VOLTAGE, GROUND, setPinMode, simulateCircuit, voltage} from './circuit-engine.mjs?v=25';
 
 const displayNames={tof:'VL53L5CX · 거리 센서',mic:'MAX9814 · 마이크',env:'BME688 · 환경 센서'};
 export const benchModules=Object.freeze({
@@ -63,21 +63,26 @@ export function projectAlarmPins(profile) {
   return [...wanted.map(pick),profile.pins[profile.bindings.pwm]??pick('')];
 }
 
-export function createSensorProject(profile) {
+export function createBenchExample(profile,{modules,leds=[],buzzer}={}) {
   const project=createProject('blank');
   project.profile=profile;
-  project.modules=Object.keys(benchModules);
-  const [green,yellow,red,buzzer]=projectAlarmPins(profile);
+  project.modules=[...modules];
+  if(profile.bindings.pwm)setPinMode(project,profile.bindings.pwm,'input');
   const add=(a,b)=>project.wires.push({a,b});
   for(const [port,signal] of Object.entries(EXPECTED_WIRES)) {
+    const unit=port.split('.')[0];
+    if(!modules.includes(unit==='camera'?'pi':unit))continue;
     const target=profile.bindings[SIGNAL_ROLES[signal]];
+    if(!target)throw Error('선택한 보드에 '+signal+' 신호를 연결할 단자가 없습니다.');
     add(target,destination(port));
   }
-  add(modulePort('camera','CSI'),modulePort('pi','CSI'));
-  add(buzzer.id,modulePort('buzzer','SIG'));
-  add(profile.bindings.ground,modulePort('buzzer','GND'));
-  add(profile.bindings.ground,'bb.bn1');
-  for(const [index,[pad,color]] of [[green,'green'],[yellow,'yellow'],[red,'red']].entries()) {
+  if(modules.includes('camera')&&modules.includes('pi'))add(modulePort('camera','CSI'),modulePort('pi','CSI'));
+  if(buzzer) {
+    add(buzzer.id,modulePort('buzzer','SIG'));
+    add(profile.bindings.ground,modulePort('buzzer','GND'));
+  }
+  if(leds.length)add(profile.bindings.ground,'bb.bn1');
+  for(const [index,{pad,color}] of leds.entries()) {
     const start=4+index*8;
     const forward=port=>'bb.'+port+(start+3);
     const returnHole='bb.a'+(start+4);
@@ -88,8 +93,14 @@ export function createSensorProject(profile) {
     add(pad.id,'bb.a'+start);
     add(returnHole,'bb.bn'+(index+5));
   }
-  const scopePin=profile.bindings.adc;
-  return {project,pins:[green,yellow,red,buzzer],scopePin};
+  return project;
+}
+
+export function createSensorProject(profile) {
+  const pins=projectAlarmPins(profile);
+  const leds=['green','yellow','red'].map((color,index)=>({pad:pins[index],color}));
+  const project=createBenchExample(profile,{modules:Object.keys(benchModules),leds,buzzer:pins[3]});
+  return {project,pins,scopePin:profile.bindings.adc};
 }
 
 export function formatPadCode(pad) {

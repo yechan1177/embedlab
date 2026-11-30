@@ -5,8 +5,9 @@ import {breadboardNode, footprint, holeId, holeLabel, railColumns, railRows, rea
 import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 import {PRESETS as sensorScenarios} from './hardware-lab-model.mjs';
-import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs';
-import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=28';
+import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs?v=29';
+import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=29';
+import {mountFieldPanel,mountWorkbenchResize,mountSensorPhotos} from './workbench-view.mjs?v=29';
 const profiles=listBoards();
 const profileKey='embedlab-circuit-board-v2';
 let selectedBoard=defaultBoardChoice();
@@ -47,7 +48,7 @@ function prepareProject(preset) {
 const byId = id => document.getElementById(id);
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el=>[el.id,el]));
 const desk=ui['workbench-desk'];
-desk.append(ui.help,ui.pinmap,ui.options,ui['part-edit']);
+desk.append(ui.help,ui.pinmap,ui.options,ui['part-edit'],ui['sensor-photo']);
 const colors = ['#5a78e9','#648cf3','#4fbf99','#c78a4a','#a373d6','#29a5ac'];
 const probeColors = {red:'#d84962',black:'#35435a',ch1:'#38bd9a',ch2:'#eca953','scope-gnd':'#637386'};
 const probeLabels = {red:'빨강 +',black:'검정 COM',ch1:'CH1',ch2:'CH2','scope-gnd':'기준 GND'};
@@ -62,6 +63,8 @@ let drag = null;
 let pinDrag = null;
 let moduleDrag = null;
 let benchTool = 'wire';
+let tracedWire=null, tracePin='';
+let traceDescription='';
 let holdingSpace = false;
 let panGesture = null;
 let viewOffset = {x:0,y:0};
@@ -75,8 +78,39 @@ let updatePending = false;
 let stimulus=newStimulus();
 const dock=mountCircuitDock({
   ui,context:()=>({project,stimulus}),update:requestUpdate,openPins:()=>openPinPicker('inspect'),
-  describe:name,focusPort,
+  describe:name,focusPort,openExample:openGeneratedExample,
 });
+
+const generatedChoice=new Option('AI 코딩 · 자동 배치','generated');
+generatedChoice.disabled=true;
+ui.preset.add(generatedChoice);
+const photos=mountSensorPhotos(ui,benchModules);
+const field=mountFieldPanel(ui,photos,stateNames,requestUpdate);
+mountWorkbenchResize(desk,ui['reset-workspace-size']);
+
+function syncPresetChoice() {
+  generatedChoice.hidden=preset!=='generated';
+  ui.preset.value=preset;
+}
+function openGeneratedExample(example,code) {
+  ui['show-wiring'].click();
+  chooseBenchTool('wire');
+  preset='generated';
+  project=example;
+  project.moduleLayout=Object.create(null);
+  probes=defaults();
+  syncPresetChoice();
+  selectTool('dmm');
+  renderComponents();
+  renderModules();
+  resetView(false);
+  dock.open(preset,selectedBoard);
+  ui['sketch-source'].value=code;
+  ui['sketch-source'].dispatchEvent(new Event('input'));
+  dock.show('code',false);
+  ui['sketch-status'].textContent='센서와 배선을 배치했습니다. 실행을 누르면 LED와 부저를 확인할 수 있습니다.';
+  ui['run-sketch'].focus({preventScroll:true});
+}
 
 function defaults() {
   return {red:'',black:physicalId(GROUND),ch1:'',ch2:'','scope-gnd':physicalId(GROUND)};
@@ -175,14 +209,14 @@ function selectBoard(id,reset=false) {
   pickedModule='';
   dropHint='';
   chooseBenchTool('wire');
-  const compatible=(profile.bindings.pwm||!['pwm','rc'].includes(preset))&&(preset!=='sensor'||supportsSensorProject()) ? preset : 'led';
+  const compatible=(profile.bindings.pwm||!['pwm','rc'].includes(preset))&&(preset!=='sensor'||supportsSensorProject())&&preset!=='generated' ? preset : 'led';
   const saved=reset ? null : circuits.get(id);
   preset=saved?.preset ?? compatible;
   project=saved?.project ?? prepareProject(preset);
   probes=saved?.probes ?? defaults();
   stimulus=saved?.stimulus??newStimulus();
   if(!saved && ['pwm','rc'].includes(preset)) probes.ch1=physicalId(PWM);
-  ui.preset.value=preset;
+  syncPresetChoice();
   ui.frequency.value=project.frequency;ui.duty.value=project.duty;
   ui['add-part'].disabled=project.parts.length>=8;
   selectTool(saved?.tool ?? (['pwm','rc'].includes(preset)?'scope':'dmm'));
@@ -295,7 +329,10 @@ function renderModules() {
       clearChoice();
       renderModules();
     };
-    heading.append(label,remove);
+    heading.append(label);
+    const photo=photos.button(id,true);
+    if(photo)heading.append(photo);
+    heading.append(remove);
     const ports=document.createElement('div');
     ports.className='module-ports';
     for(const port of info.ports) {
@@ -343,16 +380,21 @@ const stimulusFields={'bench-distance':'distanceCm','bench-sound':'soundLevel','
 function syncStimulus() {
   for(const [id,key] of Object.entries(stimulusFields))ui[id].value=stimulus[key];
   ui['bench-person'].checked=stimulus.person;
+  ui['bench-scenario'].value=Object.entries(sensorScenarios).find(([id,values])=>
+    ui['bench-scenario'].querySelector('option[value="'+id+'"]')&&Object.keys(stimulus).every(key=>stimulus[key]===values[key]))?.[0]??'custom';
 }
 for(const [id,key] of Object.entries(stimulusFields))ui[id].oninput=()=>{
   if(ui[id].value!==''&&ui[id].checkValidity()) {
     stimulus[key]=ui[id].valueAsNumber;
+    ui['bench-scenario'].value='custom';
     requestUpdate();
   }
 };
-ui['bench-person'].oninput=()=>{stimulus.person=ui['bench-person'].checked;requestUpdate();};
+ui['bench-person'].oninput=()=>{stimulus.person=ui['bench-person'].checked;ui['bench-scenario'].value='custom';requestUpdate();};
 ui['bench-scenario'].onchange=()=>{
-  const {label,...values}=sensorScenarios[ui['bench-scenario'].value];
+  const selected=sensorScenarios[ui['bench-scenario'].value];
+  if(!selected)return;
+  const {label,...values}=selected;
   stimulus=values;
   syncStimulus();
   requestUpdate();
@@ -414,14 +456,16 @@ function plotWire(start,end,color,index,preview=false) {
   if (preview) link.classList.add('wire-preview');
   else {
     link.dataset.wire=String(index);
-    if(benchTool==='delete') {
+    if(['delete','trace'].includes(benchTool)) {
       link.setAttribute('tabindex','0');
       link.setAttribute('role','button');
     }
     const title=document.createElementNS('http://www.w3.org/2000/svg','title');
     const {a,b}=project.wires[index];
-    title.textContent=name(a)+' ↔ '+name(b)+' · 선택하면 제거';
-    if(benchTool==='delete')link.setAttribute('aria-label',title.textContent);
+    const wiring=project.wires[index];
+    title.textContent=name(a)+' ↔ '+name(b)+(benchTool==='delete'?' · 전선 빼기':'');
+    if(['delete','trace'].includes(benchTool))link.setAttribute('aria-label',title.textContent);
+    if(benchTool==='trace' && tracedWire)link.classList.add(wiring===tracedWire?'wire-highlight':'wire-muted');
     link.append(title);
   }
   return link;
@@ -431,6 +475,20 @@ function renderWires() {
     const start=coord(a), end=coord(b);
     return start && end ? [plotWire(start,end,colors[index%colors.length],index)] : [];
   });
+  if(benchTool==='trace'&&tracedWire) {
+    const highlighted=paths.findIndex(path=>path.classList.contains('wire-highlight'));
+    if(highlighted>=0)paths.push(paths.splice(highlighted,1)[0]);
+    for(const [index,id] of [tracedWire.a,tracedWire.b].entries()) {
+      const point=coord(id);
+      if(!point)continue;
+      const [x,y]=point;
+      const mark=document.createElementNS(ui.wires.namespaceURI,'g');
+      mark.classList.add('wire-endpoint');
+      mark.setAttribute('transform',`translate(${x},${y})`);
+      mark.innerHTML=`<circle r="11"/><text dy=".35em">${index?'B':'A'}</text>`;
+      paths.push(mark);
+    }
+  }
   if (pinDrag?.point) {
     const start=coord(pinDrag.id);
     if (start) paths.push(plotWire(start,pinDrag.point,'#325dce',0,true));
@@ -452,6 +510,49 @@ function renderWires() {
   });
   ui.wires.replaceChildren(...paths);
 }
+
+function renderTrace() {
+  const enabled=benchTool==='trace';
+  ui['wire-trace'].hidden=!enabled;
+  if(!enabled)return;
+  if(!project.wires.includes(tracedWire))tracedWire=null;
+  const entries=project.wires.map(({a,b},index)=>[index,name(a)+' ↔ '+name(b),!tracePin||a===tracePin||b===tracePin]);
+  const stamp=JSON.stringify([tracePin,entries]);
+  const select=ui['trace-select'];
+  if(traceDescription!==stamp) {
+    traceDescription=stamp;
+    select.replaceChildren(new Option(tracePin?'이 단자에 연결된 전선':'작업대의 전선', ''),
+      ...entries.filter(([, ,shown])=>shown).map(([index,label])=>new Option(label,index)));
+    select.disabled=select.length<=1;
+  }
+  const value=tracedWire?String(project.wires.indexOf(tracedWire)):'';
+  if(select.value!==value)select.value=value;
+  const hint=tracePin&&select.length<=1?name(tracePin)+'에 연결된 전선이 없습니다.' :
+    tracedWire?'A 또는 B를 누르면 해당 단자로 이동합니다.':
+    project.wires.length?'작업대에서 전선이나 단자를 누르세요. 겹친 전선은 목록에서 고를 수 있습니다.':'연결된 전선이 없습니다.';
+  if(ui['trace-hint'].textContent!==hint)ui['trace-hint'].textContent=hint;
+  ui['trace-ends'].hidden=!tracedWire;
+  if(!tracedWire)return;
+  for(const [key,id,prefix] of [['trace-from',tracedWire.a,'A'],['trace-to',tracedWire.b,'B']]) {
+    const label=prefix+' · '+name(id);
+    if(ui[key].textContent!==label)ui[key].textContent=label;
+    ui[key].dataset.endpoint=id;
+  }
+}
+function selectTrace(wire,pin='') {
+  tracedWire=wire??null;
+  tracePin=pin;
+  renderTrace();
+  renderWires();
+}
+ui['trace-select'].onchange=()=>selectTrace(project.wires[ui['trace-select'].value],tracePin);
+for(const key of ['trace-from','trace-to'])ui[key].onclick=()=>{
+  const pin=ui.stage.querySelector('[data-pin="'+CSS.escape(ui[key].dataset.endpoint)+'"]');
+  if(!pin)return;
+  inspectPad(pin.dataset.pin);
+  pin.scrollIntoView({block:'nearest',inline:'nearest'});
+  pin.focus({preventScroll:true});
+};
 
 function renderProbesAndHint() {
   const pins=ui.stage.querySelectorAll('.pin');
@@ -485,7 +586,9 @@ function renderProbesAndHint() {
     const guide=firstPin==='D1.b' && id===physicalId(GROUND);
     shortcut.classList.toggle('guide-shortcut',preset==='led' && guide && !activeProbe);
   }
-  ui.action.textContent=benchTool==='delete' ? '지울 전선을 누르세요. 전선 목록에서도 삭제할 수 있습니다.' :
+  ui.action.textContent=!ui['field-view'].hidden ? '테스트 상황을 바꿔 작업자 위치와 장치의 출력을 확인하세요.' :
+    benchTool==='delete' ? '지울 전선을 누르세요. 전선 목록에서도 삭제할 수 있습니다.' :
+    benchTool==='trace' ? '연결 위치를 확인할 전선이나 단자를 선택하세요.' :
     benchTool==='pan' ? '작업 영역을 드래그해 화면을 이동하세요.' :
     benchTool==='move' ? dropHint || (pickedPart ? pickedPart.id+'의 첫 다리를 꽂을 구멍을 선택하세요.' :
       pickedModule ? '선택한 센서를 드래그하거나 회전하세요.' :
@@ -501,6 +604,7 @@ function updateGuide() {
   const messages={
     led:{title:'첫 실습: LED 켜기',body:ready?'LED가 켜졌습니다. 이제 LED의 두 단자 사이 전압을 측정할 수 있습니다.':'LED의 <b>− 단자</b>와 보드의 <b>접지(GND)</b>를 차례대로 누릅니다.'},
     breadboard:{title:'빵판에서 LED 켜기',body:ready?'LED가 켜졌습니다. 전원이 연결된 + 레일의 다른 구멍에서도 전압을 측정해 보세요.':'보드 전원과 접지가 각 레일에 연결되어 있는지 확인하세요.'},
+    generated:{title:'자동 배치한 회로',body:'<b>코드 → 실행</b>을 누른 뒤 표시등과 연결을 확인하세요.'},
     gpio:{title:'코드로 LED 제어',body:'<b>코드 → 실행</b>을 누르면 GPIO가 바뀌면서 LED가 깜박입니다. 프로브로 해당 핀을 측정해 보세요.'},
     sensor:{title:'작업자 안전 모니터링',body:'<b>코드 → 실행</b>을 누르고 센서 입력을 바꿔 보세요. <b>센서 위치</b>에서 배선을 바꾼 뒤 디버깅에서 원인을 찾을 수 있습니다.'},
     pwm:{title:'PWM 파형 보기',body:'<b>켜짐 비율</b>을 바꾸면 1번 파형의 전압이 높은 구간이 달라집니다.'},
@@ -617,6 +721,54 @@ function drawScope() {
   ui['cursor-readout'].textContent=readings.length?(cursor*tMax/320).toFixed(2)+' ms · '+readings.join(' / '):'커서 —';
 }
 
+let outputLayout='';
+function renderOutputs(activeBuzzer) {
+  const strip=ui['bench-outputs'];
+  const lamps=project.parts.filter(part=>part.kind==='led');
+  const hasBuzzer=project.modules?.includes('buzzer');
+  const layout=JSON.stringify([lamps.map(({id,color})=>[id,color]),hasBuzzer]);
+  strip.hidden=!lamps.length&&!hasBuzzer;
+  if(outputLayout!==layout) {
+    outputLayout=layout;
+    const colorName={green:'초록',yellow:'노랑',red:'빨강'};
+    const entries=lamps.map(({id,color='red'})=>{
+      const lamp=button('','output-state');
+      lamp.dataset.led=id;
+      lamp.dataset.color=color;
+      lamp.onclick=()=>{
+        ui['show-wiring'].click();
+        const part=ui.components.querySelector('[data-part="'+CSS.escape(id)+'"]');
+        part?.scrollIntoView({block:'nearest',inline:'nearest'});
+        part?.querySelector('[data-grip]')?.focus({preventScroll:true});
+      };
+      const name=document.createElement('span');
+      name.className='output-label';
+      name.textContent=(lamps.length===1?'LED':colorName[color]+' LED')+' '+id;
+      lamp.append(document.createElement('i'),name,document.createElement('strong'));
+      return lamp;
+    });
+    if(hasBuzzer) {
+      const alarm=document.createElement('span');
+      alarm.className='output-state';
+      alarm.dataset.buzzer='';
+      const name=document.createElement('span');
+      name.textContent='부저';
+      alarm.append(name,document.createElement('strong'));
+      entries.push(alarm);
+    }
+    strip.replaceChildren(...entries);
+  }
+  for(const item of strip.children) {
+    const led=item.dataset.led;
+    const on=led?(analysis.led[led]??0)>.0001:activeBuzzer;
+    const state=on?(led?'켜짐':'울림'):'꺼짐';
+    if(item.dataset.active!==String(on)) {
+      item.dataset.active=String(on);
+      item.querySelector('strong').textContent=state;
+    }
+  }
+}
+
 function requestUpdate() {
   if (updatePending) return;
   updatePending=true;
@@ -630,6 +782,15 @@ function requestUpdate() {
     const usesPWM=[...project.wires.flatMap(({a,b})=>[a,b]),red,black].some(id=>pinMode(project,id)==='pwm');
     analysis=simulateCircuit(project,{seconds:usesPWM?8/project.frequency:0,points:161,ammeter});
     if(hardware)renderSensorState(hardware);
+    const activeBuzzer=buzzerActive(project,analysis.frames[0]);
+    renderOutputs(activeBuzzer);
+    if(!ui['field-view'].hidden)field.update({
+      ready:preset==='sensor'&&supportsSensorProject(),powered:project.power&&!analysis.fault,running:dock.isRunning(),
+      state:hardware?.data.decision.state,distance:stimulus.distanceCm,
+      lamps:project.parts.filter(part=>part.kind==='led'&&part.color&&analysis.led[part.id]>.0001).map(part=>part.color),
+      buzzer:activeBuzzer,
+      modules:project.modules,
+    });
     if (tool==='scope') {
       const periodMs=1000/project.frequency;
       ui['duty-value'].value=project.duty+'%';
@@ -665,6 +826,7 @@ function requestUpdate() {
     });
     updateGuide();
     renderProbesAndHint();
+    renderTrace();
     renderWires();
   });
 }
@@ -687,7 +849,7 @@ function renderSensorState(hardware) {
     card.querySelector('.module-status').textContent=text;
   }
   const state=ui['bench-sensor-state'];
-  state.textContent='현재 입력 기준 · '+stateNames[data.decision.state];
+  state.textContent=(preset==='generated'?'기본 안전 판정 참고 · ':'현재 입력 기준 · ')+stateNames[data.decision.state];
   state.dataset.state=data.decision.state;
 }
 
@@ -703,6 +865,7 @@ function chooseBenchTool(next) {
     dropHint='';
   }
   benchTool=next;
+  selectTrace(null);
   updatePointerTool();
   for (const control of document.querySelectorAll('[data-bench-tool]')) {
     control.setAttribute('aria-pressed',String(control.dataset.benchTool===next));
@@ -872,7 +1035,15 @@ ui.stage.addEventListener('click',event=>{
   const module=event.target.closest('[data-module]');
   const wire=event.target.closest('[data-wire]');
   if (benchTool==='pan' || holdingSpace) return;
-  if(event.target.closest('.module-remove'))return;
+  if(event.target.closest('.module-remove,.module-photo'))return;
+  if(benchTool==='trace') {
+    if(pin) {
+      const id=pin.dataset.pin;
+      inspectPad(id);
+      selectTrace(project.wires.find(({a,b})=>a===id||b===id),id);
+    } else if(wire)selectTrace(project.wires[Number(wire.dataset.wire)]);
+    return;
+  }
   if(benchTool==='delete') {if(wire)removeWire(Number(wire.dataset.wire));return;}
   if (edit) editPart(edit.dataset.edit);
   else if(module&&(event.target.closest('[data-module-grip]')||benchTool==='move')) {
@@ -907,7 +1078,7 @@ ui.stage.addEventListener('pointerdown',event=>{
   if(benchTool==='delete')return;
   const pin=pinAt(event);
   const module=event.target.closest('[data-module]');
-  if(module&&!event.target.closest('.module-remove')&&(event.target.closest('[data-module-grip]')||benchTool==='move')) {
+  if(module&&!event.target.closest('.module-remove,.module-photo')&&(event.target.closest('[data-module-grip]')||benchTool==='move')) {
     const [x,y]=localPoint(event.clientX,event.clientY);
     const id=module.dataset.module;
     moduleDrag={pointer:event.pointerId,card:module,id,x,y,left:parseFloat(module.style.left),top:parseFloat(module.style.top),moved:false};
@@ -1008,6 +1179,7 @@ ui.preset.addEventListener('change',()=>{
   dropHint='';
   chooseBenchTool('wire');
   preset=ui.preset.value;
+  syncPresetChoice();
   project=prepareProject(preset);
   probes=defaults();
   stimulus=newStimulus();
@@ -1106,10 +1278,18 @@ function renderConnectionList() {
     const row=document.createElement('div');
     const description=document.createElement('span');
     description.textContent=name(a)+' ↔ '+name(b);
+    const trace=button('위치 보기');
+    trace.setAttribute('aria-label',description.textContent+' 위치 보기');
+    trace.addEventListener('click',()=>{
+      ui.options.close();
+      chooseBenchTool('trace');
+      selectTrace(project.wires[index]);
+      ui['trace-from'].focus();
+    });
     const remove=button('빼기');
     remove.setAttribute('aria-label',description.textContent+' 전선 빼기');
     remove.addEventListener('click',()=>removeWire(index));
-    row.append(description,remove);
+    row.append(description,trace,remove);
     return row;
   }));
   if (!project.wires.length) list.textContent='연결된 전선이 없습니다.';
@@ -1192,6 +1372,12 @@ for (const [key,setup] of [['help',null],['options',renderConnectionList]]) {
 }
 document.addEventListener('keydown',event=>{
   const wire=event.target.closest?.('[data-wire]');
+  if(benchTool==='trace'&&wire&&['Enter',' '].includes(event.key)) {
+    event.preventDefault();
+    selectTrace(project.wires[Number(wire.dataset.wire)]);
+    ui['trace-from'].focus();
+    return;
+  }
   if(benchTool==='delete'&&wire&&['Enter',' '].includes(event.key)) {
     event.preventDefault();
     removeWire(Number(wire.dataset.wire));

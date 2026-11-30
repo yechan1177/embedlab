@@ -1,6 +1,6 @@
 import {executeProject,tokenizer} from './circuit-interpreter.mjs';
 import {electricalNode,GROUND,pinMode,REF_VOLTAGE,setPinMode,simulateCircuit,voltage} from './circuit-engine.mjs?v=25';
-import {benchSensors} from './circuit-modules.mjs';
+import {benchSensors} from './circuit-modules.mjs?v=29';
 
 const types=new Set(['int','float','double','bool','long','byte','String','uint8_t','uint16_t','uint32_t','int32_t']);
 
@@ -63,6 +63,7 @@ export function compileCircuit(source,project,stimulus,resume) {
   working.analogSignals=analogSignals;
   const profile=project.profile;
   const directions=new Set(resume?.directions??[]);
+  const outputs=new Set();
   const set=(id,next)=>{
     if(!setPinMode(working,id,next))throw Error('이 핀의 동작 설정을 지원하지 않습니다.');
   };
@@ -88,7 +89,7 @@ export function compileCircuit(source,project,stimulus,resume) {
     pinMode([pin,mode]){
       const id=resolve(pin);
       const net=electricalNode(id,profile);
-      if(mode==='output') {directions.add(net);set(id,'low');}
+      if(mode==='output') {directions.add(net);outputs.add(id);set(id,'low');}
       else if(mode==='input') {directions.delete(net);set(id,'input');}
       else throw Error('핀 모드에 INPUT 또는 OUTPUT을 사용하세요.');
     },
@@ -129,5 +130,5 @@ export function compileCircuit(source,project,stimulus,resume) {
     loopOnly:!!resume,variables:resume?.variables,constants:resume?.constants,
     snapshot:()=>({gpio:{...working.gpio},duty:working.duty}),
   });
-  return {...result,directions:[...directions],elapsed:elapsed+Math.max(40,result.time)};
+  return {...result,directions:[...directions],outputs:[...outputs],elapsed:elapsed+Math.max(40,result.time)};
 }

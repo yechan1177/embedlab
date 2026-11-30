@@ -7,7 +7,7 @@
 <title>EmbedLab · 회로 실습실</title>
 <meta name="description" content="브라우저에서 STM32 보드에 회로를 배선하고 멀티미터와 오실로스코프로 측정하는 실습실.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./circuit-studio.css?v=26">
+<link rel="stylesheet" href="./circuit-studio.css?v=29">
 <link rel="stylesheet" href="./nucleo-board.css?v=23">
 </head>
 <body>
@@ -33,6 +33,9 @@
           <button type="button" id="fullscreen" aria-pressed="false">전체 화면</button>
         </div>
       </div>
+      <div class="workspace-switch" role="group" aria-label="작업 화면"><button type="button" id="show-wiring" aria-pressed="true">배선 작업대</button><button type="button" id="show-field" aria-pressed="false">3D 현장</button><button type="button" id="reset-workspace-size">화면 크기 초기화</button></div>
+      <div id="bench-outputs" class="bench-outputs" aria-label="회로 출력" hidden></div>
+      <div id="wiring-view">
       <div class="board-toolbar">
         <label class="compact" for="bench-board">보드</label><select id="bench-board" aria-label="작업대 보드"></select>
         <button type="button" id="add-board">핀맵 가져오기</button>
@@ -49,6 +52,7 @@
       <div class="view-toolbar" aria-label="작업대 크기 조절">
         <div class="bench-tools" role="group" aria-label="작업 도구">
           <button type="button" data-bench-tool="wire" aria-pressed="true">배선·측정</button>
+          <button type="button" data-bench-tool="trace" aria-pressed="false">배선 추적</button>
           <button type="button" data-bench-tool="delete" aria-pressed="false">전선 삭제</button>
           <button type="button" data-bench-tool="pan" aria-pressed="false" title="드래그해서 화면 이동 (Space + 드래그)">손 도구</button>
           <button type="button" data-bench-tool="move" aria-pressed="false">부품 이동</button>
@@ -75,6 +79,12 @@
         <div id="breadboard" class="breadboard" role="group" aria-label="빵판 400홀"></div>
         <div id="components"></div><div id="bench-modules"></div></div></div></div>
       </div>
+      <div class="resize-handle resize-height" data-resize="height" tabindex="0" role="separator" aria-label="배선 화면 높이 조절" aria-orientation="horizontal" aria-controls="stage" title="끌어서 배선 화면 높이 조절"></div>
+      <section id="wire-trace" class="wire-trace" aria-label="배선 추적" hidden>
+        <label>전선 선택 <select id="trace-select"></select></label>
+        <p id="trace-hint" role="status"></p>
+        <div id="trace-ends" hidden><button type="button" id="trace-from"></button><span aria-hidden="true">↔</span><button type="button" id="trace-to"></button></div>
+      </section>
       <div class="stage-footer">
         <span id="connection-count">전선 2개</span>
         <div><button type="button" class="text-button" id="show-modules" hidden>센서 위치</button><button type="button" class="text-button" id="options-open">전선 목록</button></div>
@@ -88,7 +98,30 @@
       <p id="board-message" class="pad-detail" role="status" hidden></p>
       <p id="pad-detail" class="pad-detail" role="status">표시된 핀을 눌러 배선하거나 프로브를 연결하세요.</p>
       <div class="pin-code-actions" id="pin-code-actions" hidden><span>코드 이름 <code id="pin-code"></code></span><button type="button" id="pin-insert">코드에 넣기</button></div>
+      </div>
+      <section id="field-view" aria-label="작업자 안전 시뮬레이션" hidden>
+        <div class="field-toolbar" role="group" aria-label="현장 보기">
+          <button type="button" data-field-camera="wide">현장 전체</button><button type="button" data-field-camera="device">장치 확대</button><button type="button" data-field-camera="top">위에서 보기</button>
+          <button type="button" id="field-open-example">작업자 안전 예제 열기</button>
+        </div>
+        <div id="field-controls" class="field-controls" hidden>
+          <div class="field-toolbar">
+            <label>테스트 상황 <select id="field-scenario"></select></label>
+            <button type="button" class="bench-primary" id="field-run">보드 코드 실행</button><button type="button" id="field-stop" disabled>정지</button>
+          </div>
+          <label class="field-distance">센서와 작업자 사이 거리 <output id="field-distance-value">350 cm</output><input id="field-distance" type="range" min="20" max="500" step="1" value="350"></label>
+          <p id="field-result" role="status"></p>
+        </div>
+        <div class="field-stage" id="field-stage">
+          <p id="field-loading" role="status">3D 현장을 불러오는 중입니다.</p>
+          <img id="field-fallback" alt="작업자 안전 장치와 작업 위치를 재현한 참고 이미지" hidden>
+        </div>
+        <div class="resize-handle resize-height" data-resize="height" tabindex="0" role="separator" aria-label="3D 화면 높이 조절" aria-orientation="horizontal" aria-controls="field-stage" title="끌어서 3D 화면 높이 조절"></div>
+        <p id="field-caption" class="field-caption">끌어서 둘러보고, 휠이나 두 손가락으로 확대합니다.</p>
+        <div id="field-sensors" class="field-toolbar" aria-label="센서 사진" hidden></div>
+      </section>
     </section>
+    <div class="resize-handle resize-width" data-resize="width" tabindex="0" role="separator" aria-label="작업대 너비 조절" aria-orientation="vertical" aria-controls="wiring-view field-view" title="끌어서 작업대 너비 조절"></div>
     <div class="bench-side" id="bench-side">
     <nav class="bench-tabs" aria-label="실습 도구">
       <button type="button" data-bench-panel="meter" aria-pressed="true">계측기</button>
@@ -157,14 +190,16 @@
       <p id="bench-ai-evidence" hidden></p>
       <label class="sensor-scenario">모델 <select id="bench-ai-provider"><option value="chrome">Chrome 내장 모델</option><option value="local">이 PC의 llama.cpp</option></select></label>
       <div class="dock-actions"><button type="button" class="bench-primary" id="bench-ai-run">AI에 요청</button><button type="button" id="bench-ai-copy">프롬프트 복사</button></div>
-      <p id="bench-ai-status" role="status">사용 가능한 Chrome 내장 모델로 실행합니다.</p>
+      <div id="bench-ai-preview" class="ai-preview" hidden><p id="bench-ai-plan"></p><button type="button" class="bench-primary" id="bench-ai-confirm">이 예제로 작업대 열기</button></div>
+    <p id="bench-ai-status" role="status">사용 가능한 Chrome 내장 모델로 실행합니다.</p>
       <label id="bench-ai-label" for="bench-ai-answer" hidden>AI 제안 또는 붙여넣은 코드</label>
       <textarea id="bench-ai-answer" rows="7" spellcheck="false" hidden></textarea>
-      <div class="dock-actions"><button type="button" id="bench-ai-paste">외부 AI 답변 붙여넣기</button><button type="button" id="bench-ai-apply" hidden>검사 후 편집기에 넣기</button></div>
+      <div class="dock-actions"><button type="button" id="bench-ai-paste">외부 AI 답변 붙여넣기</button><button type="button" id="bench-ai-apply" hidden>코드만 넣기</button><button type="button" id="bench-ai-place" hidden>예제 회로 미리 보기</button></div>
+      <details id="ai-examples"><summary>바로 실습할 예제</summary><div class="dock-actions"><button type="button" data-ai-example="gpio">LED 점멸</button><button type="button" data-ai-example="tof">거리 감지</button><button type="button" data-ai-example="sensor">작업자 안전</button></div></details>
     </section>
     <section class="panel bench-dock sensor-controls" id="bench-sensor-controls" aria-labelledby="bench-sensor-title" hidden>
       <h2 id="bench-sensor-title">센서 입력</h2>
-      <label class="sensor-scenario">테스트 상황 <select id="bench-scenario"><option value="normal">정상</option><option value="danger">작업자 근접</option><option value="stale">영상 지연</option><option value="staleDanger">영상 지연 + 근접</option><option value="heat">온도 상승</option><option value="impact">큰 충격음</option></select></label>
+      <label class="sensor-scenario">테스트 상황 <select id="bench-scenario"><option value="normal">정상</option><option value="danger">작업자 근접</option><option value="stale">영상 지연</option><option value="staleDanger">영상 지연 + 근접</option><option value="heat">온도 상승</option><option value="impact">큰 충격음</option><option value="custom" disabled>직접 설정</option></select></label>
       <div class="sensor-inputs">
         <label>거리 (cm)<input id="bench-distance" type="number" min="20" max="500" step="1" value="350"></label>
         <label>음향 입력 (0–1)<input id="bench-sound" type="number" min="0" max="1" step=".01" value=".22"></label>
@@ -204,11 +239,16 @@
 
   <h3>전선</h3><div class="connection-list" id="connection-list"></div>
 </dialog>
+<dialog id="sensor-photo" aria-labelledby="sensor-photo-title"><form method="dialog"><div class="dialog-heading"><h2 id="sensor-photo-title">센서 사진</h2><button aria-label="닫기">✕</button></div></form>
+  <img id="sensor-photo-image" alt="">
+  <p id="sensor-photo-status" hidden>사진을 불러오지 못했습니다. 아래 제조사 페이지에서 확인할 수 있습니다.</p>
+  <p id="sensor-photo-ports"></p><a id="sensor-photo-source" target="_blank" rel="noopener"></a>
+</dialog>
 <dialog id="part-edit" aria-labelledby="part-title"><form id="part-form"><div class="dialog-heading"><h2 id="part-title">부품 설정</h2><button type="button" id="cancel-part" aria-label="닫기">✕</button></div>
   <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label>
   <label id="part-color-control" hidden>LED 색 <select id="part-color"><option value="red">빨강</option><option value="yellow">노랑</option><option value="green">초록</option></select></label>
   <div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="button" id="unmount-part" hidden>빵판에서 빼기</button><button type="button" id="rotate-part">90° 회전</button><button type="submit" class="primary">적용</button></div></form>
 </dialog>
-<script type="module" src="./circuit-studio.mjs?v=28"></script>
+<script type="module" src="./circuit-studio.mjs?v=29"></script>
 </body>
 </html>

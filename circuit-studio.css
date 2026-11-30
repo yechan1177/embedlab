@@ -378,3 +378,87 @@ nav .workspace-link:hover {color:var(--accent)}
 #bench-sensor-state[data-state=DANGER],#bench-sensor-state[data-state=FAULT] {color:#a6353e}
 #bench-sensor-state[data-state=WARNING],#bench-sensor-state[data-state=DEGRADED] {color:#775311}
 @media(max-width:540px){.intro{flex-direction:column;align-items:flex-start;gap:8px}.related-labs{justify-content:flex-start}.related-labs a{font-size:.82rem}.masthead nav{gap:1px}.masthead nav a,.masthead nav button{font-size:.74rem;padding:5px}.toolbar #undo{margin-left:0}}
+
+.workspace-switch,.field-toolbar {
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;
+}
+.workspace-switch {border-bottom:1px solid var(--line)}
+.workspace-switch button[aria-pressed=true] {background:#e8efff;color:#234894;border-color:#a0b6e5;font-weight:750}
+#reset-workspace-size {margin-inline-start:auto}
+@media (min-width:741px) {
+  .desk,.desk.is-expanded {grid-template-columns:minmax(0,var(--workspace-width,2.05fr)) 14px minmax(270px,1fr);gap:0}
+  .desk.is-expanded {grid-template-columns:minmax(0,var(--workspace-width,1fr)) 14px minmax(285px,25vw)}
+}
+.resize-handle {display:grid;place-items:center;touch-action:none;user-select:none;border-radius:3px;outline-offset:-2px;color:#718096}
+.resize-handle::after {content:'';background:currentColor;border-radius:3px}
+.resize-handle:is(:hover,:focus-visible,:active) {background:#e4edff;color:#254fb0}
+.resize-height {height:16px;cursor:ns-resize}
+.resize-height::after {height:3px;width:36px}
+.resize-width {height:100%;min-height:100px;cursor:ew-resize}
+.resize-width::after {width:3px;height:40px}
+@media (max-width:740px) {.resize-width {display:none}}
+.desk[style*="--workspace-height"] .stage {height:var(--workspace-height)}
+.field-stage {
+  position:relative;overflow:hidden;height:var(--workspace-height,clamp(310px,54vh,610px));background:#273947;
+  isolation:isolate;
+}
+.desk.is-expanded .field-stage {height:var(--workspace-height,max(310px,calc(100dvh - 255px)))}
+.field-stage :is(canvas,img) {display:block;width:100%;height:100%;object-fit:cover}
+.field-stage canvas {touch-action:none;cursor:grab}
+.field-stage canvas:active {cursor:grabbing}
+.field-stage p {position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#fff}
+.field-caption {margin:1px 12px 9px;color:#4a6078;font-size:.81rem}
+.field-controls {border-top:1px solid var(--line);padding-bottom:6px}
+.field-toolbar label {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.field-distance {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:4px 12px}
+.field-distance input {grid-column:1/-1;width:100%;margin:0}
+.field-distance output {font-variant-numeric:tabular-nums}
+#field-result {padding:8px 12px;margin:0;color:#263f5b;font-weight:720;font-size:.87rem}
+.field-sensor-photo {display:inline-flex;align-items:center;gap:5px}
+.field-sensor-photo img {width:26px;height:23px;object-fit:contain}
+.module-photo {padding:0;flex:0 0 27px;width:27px;height:23px;overflow:hidden;background:#fff;border:1px solid #abc0c6;border-radius:4px}
+.module-photo img {width:100%;height:100%;object-fit:contain;display:block}
+.module-photo[data-image-failed=true]::after {content:'사진';font-size:9px}
+.module-grip {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sensor-photo-image {max-width:100%;max-height:52dvh;display:block;margin:auto;object-fit:contain}
+#sensor-photo-source {display:block;margin-top:8px;color:#2151a0}
+
+.wire-trace {display:grid;gap:5px;margin:0 12px 5px;padding:9px 11px;border:1px solid #aabdd8;border-radius:8px;background:#f4f8fe}
+.wire-trace label {display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.82rem;font-weight:650}
+.wire-trace select {min-width:0;max-width:100%}
+#trace-hint {margin:0;font-size:.8rem;color:#52677f}
+#trace-ends {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#trace-ends button {text-align:left;font-weight:700}
+.stage[data-tool=trace] .wires {z-index:8}
+.stage[data-tool=trace] .wires path[data-wire] {pointer-events:stroke;cursor:crosshair;stroke-width:4.5}
+.stage[data-tool=trace] .wires .wire-muted {opacity:.18}
+.stage[data-tool=trace] .wires path[data-wire]:is(:hover,:focus-visible),.stage[data-tool=trace] .wires .wire-highlight {
+  opacity:1;stroke:#d74708;stroke-width:5;filter:drop-shadow(0 0 1.4px #fff);outline:0;
+}
+.wire-endpoint {pointer-events:none}
+.wire-endpoint circle {fill:#ac3304;stroke:#fff;stroke-width:1.8}
+.wire-endpoint text {fill:#fff;text-anchor:middle;font:800 10px system-ui}
+.connection-list div {display:grid;grid-template-columns:minmax(0,1fr) auto auto}
+.connection-list button {white-space:nowrap}
+
+.bench-outputs {display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px 12px;border-bottom:1px solid var(--line);background:#f2f5f8}
+.output-state {display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 7px;border:1px solid #cfdae5;border-radius:5px;background:#fff;color:#354b60;font-size:.76rem}
+.output-state[data-active=true] {background:#17283a;color:#fff;border-color:#17283a}
+.output-state[data-color=red] {--output-color:#ff666e}
+.output-state[data-color=yellow] {--output-color:#ffd468}
+.output-state[data-color=green] {--output-color:#53f6ac}
+.output-state i {width:10px;height:10px;border-radius:50%;background:#738093;border:1px solid #4a5662}
+.output-state[data-active=true] i {background:var(--output-color);border-color:#e5eef6;box-shadow:0 0 5px var(--output-color)}
+.output-state strong {font-weight:800}
+[data-kind=led][data-lit=true] .symbol {
+  z-index:1;--lens:#ff4656;--halo:#f1394d;
+}
+[data-kind=led][data-color=green][data-lit=true] .symbol {--lens:#16e59a;--halo:#078950}
+[data-kind=led][data-color=yellow][data-lit=true] .symbol {--lens:#ffd84c;--halo:#d58a00}
+[data-kind=led][data-lit=true][data-lit=true] .symbol {
+  background:radial-gradient(circle,#fff 15%,var(--lens) 49%,var(--halo) 88%);border:1px solid #fff;
+  box-shadow:0 0 0 2px var(--halo),0 0 10px 5px var(--lens);outline:1px solid var(--halo);
+}
+.ai-preview {margin-top:10px;padding:9px;border:1px solid #b6c7e0;border-radius:7px;background:#f1f6ff}
+.ai-preview p {margin:0 0 7px;color:#284769}
+#ai-examples {margin-top:8px}
