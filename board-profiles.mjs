@@ -51,14 +51,27 @@ export function parseBoardProfile(value) {
     Object.values(bindings).some(id=>pins[id].net===pins[pwm].net)))
     throw Error('PWM에는 다른 신호 역할과 겹치지 않는 핀을 지정하세요.');
   if(pwm!==undefined) bindings.pwm=pwm;
-  return {name:value.name,source,headers,pins,bindings};
+  const reserved=new Set(Object.values(bindings).map(id=>pins[id].net));
+  const inputs={};
+  for(const key of ['adcInputs','gpioInputs']) {
+    const options=value[key]??[];
+    if(!Array.isArray(options)||options.length>32||options.some(id=>typeof id!=='string'||!Object.hasOwn(pins,id)||reserved.has(pins[id].net)))
+      throw Error(key+'에는 기존 신호 역할과 겹치지 않는 헤더 핀을 지정하세요.');
+    if(new Set(options.map(id=>pins[id].net)).size!==options.length)
+      throw Error(key+'에서 같은 신호를 중복 지정했습니다.');
+    inputs[key]=options;
+    options.forEach(id=>reserved.add(pins[id].net));
+  }
+  return {name:value.name,source,headers,pins,bindings,...inputs};
 }
 export const H743_PROFILE={
   name:'NUCLEO-H743ZI2',source:PINMAP_SOURCE,headers:HEADERS,pins:PINS,
+  adcInputs:['CN9.3'],gpioInputs:['CN10.10','CN7.18'],
   bindings:{power:'CN8.7',ground:'CN8.11',scl:'CN7.2',sda:'CN7.4',adc:'CN9.1',uartRx:'CN9.4',pwm:'CN10.6'},
 };
 export const F446_PROFILE=parseBoardProfile({
   version:1,name:'NUCLEO-F446RE',source:f446Source,pins:f446,
+  adcInputs:['CN8.2','CN8.3'],gpioInputs:['CN9.8','CN5.1'],
   bindings:{power:'CN6.4',ground:'CN6.6',scl:'CN5.10',sda:'CN5.9',adc:'CN8.1',uartRx:'CN9.3',pwm:'CN9.7'},
 });
 export function equivalentPin(profile,role){

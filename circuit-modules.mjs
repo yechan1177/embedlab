@@ -3,16 +3,22 @@ import {DEFAULT_BOARD_ID, getBoard} from './hardware-registry.mjs';
 import {SIGNAL_ROLES} from './board-profiles.mjs';
 import {createProject, pinMode, electricalNode, sameIdealNet, REF_VOLTAGE, GROUND, setPinMode, simulateCircuit, voltage} from './circuit-engine.mjs?v=25';
 
+import {extraSensors} from './sensor-catalog.mjs';
+import {applySensorPlan,modulePort,sampleExtraSensors,sensorPlan} from './circuit-sensor-routes.mjs';
+export {modulePort};
+
 const displayNames={tof:'VL53L5CX · 거리 센서',mic:'MAX9814 · 마이크',env:'BME688 · 환경 센서'};
-export const benchModules=Object.freeze({
+const safetyModules={
   ...Object.fromEntries(['tof','mic','env'].map(id=>[id,{name:displayNames[id],ports:MODULES[id].ports}])),
   camera:{name:'Camera Module 3',ports:['CSI']},
   pi:{name:'Raspberry Pi 5',ports:['CSI','TX','GND']},
   buzzer:{name:'부저 구동 모듈',ports:['SIG','GND']},
-});
-export const modulePort=(module,port)=>'module.'+module+'.'+port;
+};
+export const benchModules=Object.freeze({...safetyModules,...Object.fromEntries(
+  Object.entries(extraSensors).map(([id,sensor])=>[id,{...sensor,ports:Object.keys(sensor.roles)}])
+)});
 const destination=(port)=>'module.'+port.replace(/^camera\./,'pi.');
-export const newStimulus=()=>({...DEFAULT_STIMULUS});
+export const newStimulus=()=>({...DEFAULT_STIMULUS,extra:{}});
 
 export function benchSensors(project,stimulus=DEFAULT_STIMULUS) {
   const powered=project.power;
@@ -37,7 +43,9 @@ export function benchSensors(project,stimulus=DEFAULT_STIMULUS) {
   const micPower=powered&&connections.filter(link=>link.unit==='mic'&&!link.port.endsWith('.OUT')).every(link=>link.matches);
   const rawMic=micPower ? (data.ready.mic?data:simulateHardware({stimulus})).adcSamples : [];
   const analogSignals=rawMic.length?{[modulePort('mic','OUT')]:rawMic.map(count=>count*REF_VOLTAGE/4095)}:{};
-  return {data,connections,csi,analogSignals};
+  const extras=sampleExtraSensors(project,stimulus,same);
+  return {data,connections:[...connections,...extras.connections],csi,
+    analogSignals:{...analogSignals,...extras.analogSignals},readings:extras.readings};
 }
 
 export function buzzerActive(project,frame) {
@@ -63,7 +71,7 @@ export function projectAlarmPins(profile) {
   return [...wanted.map(pick),profile.pins[profile.bindings.pwm]??pick('')];
 }
 
-export function createBenchExample(profile,{modules,leds=[],buzzer}={}) {
+export function createBenchExample(profile,{modules=[],leds=[],buzzer,inputPins={}}={}) {
   const project=createProject('blank');
   project.profile=profile;
   project.modules=[...modules];
@@ -93,13 +101,17 @@ export function createBenchExample(profile,{modules,leds=[],buzzer}={}) {
     add(pad.id,'bb.a'+start);
     add(returnHole,'bb.bn'+(index+5));
   }
+  for(const id of modules.filter(id=>Object.hasOwn(extraSensors,id))) {
+    const layout=applySensorPlan(project,sensorPlan(project,id,inputPins[id]));
+    project.wires=layout.wires;
+  }
   return project;
 }
 
 export function createSensorProject(profile) {
   const pins=projectAlarmPins(profile);
   const leds=['green','yellow','red'].map((color,index)=>({pad:pins[index],color}));
-  const project=createBenchExample(profile,{modules:Object.keys(benchModules),leds,buzzer:pins[3]});
+  const project=createBenchExample(profile,{modules:Object.keys(safetyModules),leds,buzzer:pins[3]});
   return {project,pins,scopePin:profile.bindings.adc};
 }
 

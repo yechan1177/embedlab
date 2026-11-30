@@ -7,7 +7,7 @@
 <title>EmbedLab · 회로 실습실</title>
 <meta name="description" content="브라우저에서 STM32 보드에 회로를 배선하고 멀티미터와 오실로스코프로 측정하는 실습실.">
 <link rel="icon" href="./favicon.svg">
-<link rel="stylesheet" href="./circuit-studio.css?v=29">
+<link rel="stylesheet" href="./circuit-studio.css?v=30">
 <link rel="stylesheet" href="./nucleo-board.css?v=23">
 </head>
 <body>
@@ -47,6 +47,7 @@
         <label class="compact">예제 <select id="preset"><option value="led">LED 켜기</option><option value="breadboard">빵판 LED</option><option value="gpio">코드로 LED 제어</option><option value="sensor">최종 프로젝트 · 작업자 안전</option><option value="pwm">PWM 파형</option><option value="rc">RC 필터</option><option value="blank">빈 회로</option></select></label>
         <label class="compact">부품 <select id="part-type"><optgroup label="기본 부품"><option value="resistor">저항</option><option value="led">LED</option><option value="capacitor">커패시터</option></optgroup><optgroup label="센서·출력" id="bench-module-options"></optgroup></select></label>
         <button type="button" id="add-part">＋ 추가</button>
+        <button type="button" id="sensor-connect-open">센서 사진·배선 추천</button>
         <button type="button" id="undo" title="마지막에 연결한 전선 빼기">마지막 전선 빼기</button>
       </div>
       <div class="view-toolbar" aria-label="작업대 크기 조절">
@@ -195,7 +196,7 @@
       <label id="bench-ai-label" for="bench-ai-answer" hidden>AI 제안 또는 붙여넣은 코드</label>
       <textarea id="bench-ai-answer" rows="7" spellcheck="false" hidden></textarea>
       <div class="dock-actions"><button type="button" id="bench-ai-paste">외부 AI 답변 붙여넣기</button><button type="button" id="bench-ai-apply" hidden>코드만 넣기</button><button type="button" id="bench-ai-place" hidden>예제 회로 미리 보기</button></div>
-      <details id="ai-examples"><summary>바로 실습할 예제</summary><div class="dock-actions"><button type="button" data-ai-example="gpio">LED 점멸</button><button type="button" data-ai-example="tof">거리 감지</button><button type="button" data-ai-example="sensor">작업자 안전</button></div></details>
+      <details id="ai-examples"><summary>바로 실습할 예제</summary><div class="dock-actions"><button type="button" data-ai-example="gpio">LED 점멸</button><button type="button" data-ai-example="tof">거리 감지</button><button type="button" data-ai-example="sensor">작업자 안전</button></div><div class="dock-actions"><label>센서 예제 <select id="extra-example"></select></label><button type="button" id="extra-example-load">예제 미리 보기</button></div></details>
     </section>
     <section class="panel bench-dock sensor-controls" id="bench-sensor-controls" aria-labelledby="bench-sensor-title" hidden>
       <h2 id="bench-sensor-title">센서 입력</h2>
@@ -208,6 +209,13 @@
       </div>
       <label><input id="bench-person" type="checkbox"> 영상에 작업자 있음</label>
       <p id="bench-sensor-state" role="status"></p>
+    </section>
+    <section class="panel bench-dock sensor-controls" id="extra-sensor-controls" aria-labelledby="extra-sensor-title" hidden>
+      <h2 id="extra-sensor-title">추가 센서 시험</h2>
+      <label class="sensor-scenario">센서 <select id="extra-sensor-choice"></select></label>
+      <label class="sensor-scenario">테스트 상황 <select id="extra-sensor-case"></select></label>
+      <label class="sensor-value"><span id="extra-value-label"></span><input id="extra-sensor-value" type="number"></label>
+      <p id="extra-sensor-status" role="status"></p>
     </section>
     </div>
   </div>
@@ -240,15 +248,23 @@
   <h3>전선</h3><div class="connection-list" id="connection-list"></div>
 </dialog>
 <dialog id="sensor-photo" aria-labelledby="sensor-photo-title"><form method="dialog"><div class="dialog-heading"><h2 id="sensor-photo-title">센서 사진</h2><button aria-label="닫기">✕</button></div></form>
+  <label class="sensor-scenario">센서 <select id="sensor-guide-choice"></select></label>
   <img id="sensor-photo-image" alt="">
   <p id="sensor-photo-status" hidden>사진을 불러오지 못했습니다. 아래 제조사 페이지에서 확인할 수 있습니다.</p>
   <p id="sensor-photo-ports"></p><a id="sensor-photo-source" target="_blank" rel="noopener"></a>
+  <section id="sensor-route-panel" aria-labelledby="sensor-route-title">
+    <h3 id="sensor-route-title">코파일럿 배선 추천</h3>
+    <p id="sensor-route-board"></p><a id="sensor-route-source" target="_blank" rel="noopener">보드 핀맵 원본</a>
+    <ul id="sensor-route-list"></ul>
+    <p id="sensor-route-status" role="status"></p>
+    <div class="dialog-actions"><button type="button" id="sensor-add-unwired">센서만 배치</button><button type="button" class="primary" id="sensor-route-apply">추천 배선 적용</button></div>
+  </section>
 </dialog>
 <dialog id="part-edit" aria-labelledby="part-title"><form id="part-form"><div class="dialog-heading"><h2 id="part-title">부품 설정</h2><button type="button" id="cancel-part" aria-label="닫기">✕</button></div>
   <label id="value-label" for="part-value">값</label><input id="part-value" type="number" required><label class="part-size-control">화면 크기 (%) <input id="part-scale" type="number" min="65" max="180" step="5" value="100" required></label>
   <label id="part-color-control" hidden>LED 색 <select id="part-color"><option value="red">빨강</option><option value="yellow">노랑</option><option value="green">초록</option></select></label>
   <div class="dialog-actions"><button type="button" id="remove-part">부품 삭제</button><button type="button" id="unmount-part" hidden>빵판에서 빼기</button><button type="button" id="rotate-part">90° 회전</button><button type="submit" class="primary">적용</button></div></form>
 </dialog>
-<script type="module" src="./circuit-studio.mjs?v=29"></script>
+<script type="module" src="./circuit-studio.mjs?v=30"></script>
 </body>
 </html>

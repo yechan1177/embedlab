@@ -462,3 +462,18 @@ nav .workspace-link:hover {color:var(--accent)}
 .ai-preview {margin-top:10px;padding:9px;border:1px solid #b6c7e0;border-radius:7px;background:#f1f6ff}
 .ai-preview p {margin:0 0 7px;color:#284769}
 #ai-examples {margin-top:8px}
+
+#sensor-photo {width:min(620px,calc(100vw - 30px));max-height:calc(100dvh - 28px);overflow:auto}
+#sensor-photo #sensor-photo-image {max-height:min(240px,31dvh)}
+#sensor-route-panel {border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+#sensor-route-title {font-size:1rem;margin:10px 0 4px}
+#sensor-route-board,#sensor-route-status {color:var(--muted);margin:4px 0 9px;font-size:.85rem}
+#sensor-route-list {list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+#sensor-route-list li {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:.82rem}
+#sensor-route-list small {min-width:max-content;color:#244c7c}
+#sensor-route-list small[data-route-state=connected] {color:#16623f}
+#sensor-route-list small:is([data-route-state=conflict],[data-route-state=unavailable]) {color:#8a2523}
+.sensor-value {display:grid;gap:4px;margin-top:8px}
+#extra-sensor-controls input {max-width:100%;width:100%}
+#extra-sensor-status {margin:.5rem 0 0;font-size:.86rem;color:#344d66}
+#extra-example {max-width:100%}

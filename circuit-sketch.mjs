@@ -1,6 +1,8 @@
 import {executeProject,tokenizer} from './circuit-interpreter.mjs';
 import {electricalNode,GROUND,pinMode,REF_VOLTAGE,setPinMode,simulateCircuit,voltage} from './circuit-engine.mjs?v=25';
-import {benchSensors} from './circuit-modules.mjs?v=29';
+import {benchSensors} from './circuit-modules.mjs?v=30';
+import {extraSensors,missingSensorValue,sensorAddress} from './sensor-catalog.mjs';
+import {inputCandidates} from './circuit-sensor-routes.mjs';
 
 const types=new Set(['int','float','double','bool','long','byte','String','uint8_t','uint16_t','uint32_t','int32_t']);
 
@@ -58,12 +60,13 @@ export function compileCircuit(source,project,stimulus,resume) {
       String(pin)+'은(는) 선택한 보드에서 코드로 제어할 수 있는 GPIO가 아닙니다.');
     return ids[0];
   };
-  const {data,analogSignals}=project.modules?.length ? benchSensors(working,stimulus) :
-    {data:{input:{},ready:{}},analogSignals:{}};
+  const {data,analogSignals,readings}=project.modules?.length ? benchSensors(working,stimulus) :
+    {data:{input:{},ready:{}},analogSignals:{},readings:{}};
   working.analogSignals=analogSignals;
   const profile=project.profile;
   const directions=new Set(resume?.directions??[]);
   const outputs=new Set();
+  const sensorPins={};
   const set=(id,next)=>{
     if(!setPinMode(working,id,next))throw Error('이 핀의 동작 설정을 지원하지 않습니다.');
   };
@@ -99,8 +102,11 @@ export function compileCircuit(source,project,stimulus,resume) {
     },
     digitalRead([pin]){return Number(read(resolve(pin))>=REF_VOLTAGE*.7);},
     analogRead([pin]){
-      const id=assertRole(pin,'adc');
-      if(data.ready.mic)return data.adcSamples[Math.floor(elapsed/16)%data.adcSamples.length];
+      const id=resolve(pin);
+      const node=electricalNode(id,profile);
+      if(!inputCandidates(profile,'adcInput').some(candidate=>electricalNode(candidate,profile)===node))
+        throw Error('보드 프로필에 등록된 ADC 핀을 사용하세요.');
+      if(data.ready.mic&&node===electricalNode(profile.bindings.adc,profile))return data.adcSamples[Math.floor(elapsed/16)%data.adcSamples.length];
       return Math.round(Math.max(0,Math.min(1,read(id)/REF_VOLTAGE))*4095);
     },
     analogWrite([pin,value]){
@@ -125,10 +131,30 @@ export function compileCircuit(source,project,stimulus,resume) {
     'hw.visionFresh'([pin]){assertRole(pin,'uartRx');return data.decision?.visionFresh??false;},
     'hw.person'([pin]){assertRole(pin,'uartRx');return Boolean(data.decision?.visionFresh&&data.input.cameraPerson);},
   };
+  for(const [id,sensor] of Object.entries(extraSensors)) {
+    api['hw.'+sensor.method]=([argument])=>{
+      const reading=readings[id];
+      if(sensor.address!==undefined) {
+        if(argument!==sensor.address)throw Error(sensor.name+' 주소 '+sensorAddress(sensor)+'를 사용하세요.');
+      } else {
+        const pin=resolve(argument);
+        const role=sensor.signal.type==='digital'?'gpioInput':'adcInput';
+        const node=electricalNode(pin,profile);
+        if(!inputCandidates(profile,role).some(candidate=>electricalNode(candidate,profile)===node))
+          throw Error(sensor.name+'에 추천된 입력 핀을 사용하세요.');
+        (sensorPins[id]??=new Set()).add(pin);
+        if(!reading?.valid||electricalNode(reading.pin,profile)!==node||pinMode(working,pin)!=='input')
+          return missingSensorValue(sensor);
+        if(sensor.signal.type==='analog')return Number(((read(pin)-sensor.signal.offset)/sensor.signal.scale).toFixed(1));
+        return Number(read(pin)>=REF_VOLTAGE*.7);
+      }
+      return reading?.valid?reading.value:missingSensorValue(sensor);
+    };
+  }
   const result=executeProject({code},{
     sketch:true,api,identifiers,externalHardware:data,budget:1800,
     loopOnly:!!resume,variables:resume?.variables,constants:resume?.constants,
     snapshot:()=>({gpio:{...working.gpio},duty:working.duty}),
   });
-  return {...result,directions:[...directions],outputs:[...outputs],elapsed:elapsed+Math.max(40,result.time)};
+  return {...result,directions:[...directions],outputs:[...outputs],sensorPins,elapsed:elapsed+Math.max(40,result.time)};
 }

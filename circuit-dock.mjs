@@ -1,6 +1,8 @@
-import {compileCircuit} from './circuit-sketch.mjs?v=29';
-import {inspectExample,readyExample} from './circuit-ai-example.mjs?v=29';
-import {benchModules,benchSensors,gpioExample,sensorExample} from './circuit-modules.mjs?v=29';
+import {compileCircuit} from './circuit-sketch.mjs?v=30';
+import {inspectExample,readyExample} from './circuit-ai-example.mjs?v=30';
+import {benchModules,benchSensors,gpioExample,sensorExample} from './circuit-modules.mjs?v=30';
+import {extraSensors,sensorAddress,sensorCombinations} from './sensor-catalog.mjs';
+import {sensorPlan} from './circuit-sensor-routes.mjs';
 import {pinMode} from './circuit-engine.mjs?v=25';
 
 export const stateNames={NORMAL:'정상',WARNING:'주의',DANGER:'위험',DEGRADED:'일부 센서 점검',FAULT:'거리 센서 오류'};
@@ -254,6 +256,12 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
       'For automatic layout, configure up to three LEDs plus an optional buzzer with pinMode in setup. For a buzzer put // BUZZER: <GPIO> on its own line. Order LED pinMode calls green, yellow, red if using three. Sensors are placed from the API calls in the source.',
       'Use void setup()/loop(), int/float/bool/String, pinMode, digitalWrite, digitalRead, analogRead, analogWrite, delay, millis, Serial.println. Only the designated PWM and ADC pins provide those functions.',
       'Bench-only API: hw.distance(0x29), hw.sound(ADC_GPIO), hw.temperature(0x76), hw.visionFresh(UART_RX_GPIO), hw.person(UART_RX_GPIO). Do not add libraries.',
+      'Additional sensors and verified input pins. An unwired sensor returns -1000, or -1 for touch. Do not invent other pins.',
+      Object.entries(extraSensors).map(([id,sensor])=>{
+        const route=sensorPlan(project,id).routes.find(({from})=>/\.(OUT|VOUT)$/.test(from));
+        const pin=sensor.address!==undefined?sensorAddress(sensor):project.profile.pins[route?.to]?.net;
+        return sensor.name+': '+(pin?'hw.'+sensor.method+'('+pin+')':'no free input');
+      }).join('; '),
       'Use separate output GPIOs; never use sensor bus pins as LED outputs.',
       'Board '+project.profile.name,
       'ADC '+project.profile.bindings.adc+', PWM '+(project.profile.bindings.pwm??'none')+', UART RX '+project.profile.bindings.uartRx,
@@ -298,14 +306,22 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     openExample(project,code);
     ui['bench-ai-status'].textContent='예제의 센서와 배선을 작업대에 배치했습니다.';
   };
-  for(const control of ui['ai-examples'].querySelectorAll('[data-ai-example]'))control.onclick=()=>{
+  function loadExample(id) {
     try {
       setAIIntent('code');
-      answer.value=readyExample(control.dataset.aiExample,context().project.profile);
+      answer.value=readyExample(id,context().project.profile);
       showAnswer();
       if(buildPreview())ui['bench-ai-status'].textContent='내장 예제입니다. 아래 자동 배치 내용을 확인하세요.';
     } catch(error) {ui['bench-ai-status'].textContent=error.message;}
-  };
+  }
+  for(const control of ui['ai-examples'].querySelectorAll('[data-ai-example]'))control.onclick=()=>loadExample(control.dataset.aiExample);
+  for(const [label,examples] of [['센서 1개',extraSensors],['센서 조합',sensorCombinations]]) {
+    const group=document.createElement('optgroup');
+    group.label=label;
+    group.append(...Object.entries(examples).map(([id,item])=>new Option(item.name,id)));
+    ui['extra-example'].append(group);
+  }
+  ui['extra-example-load'].onclick=()=>loadExample(ui['extra-example'].value);
   function setAIIntent(intent) {
     if(intent!==aiIntent) {
       resetPreview();ui['bench-ai-place'].hidden=true;

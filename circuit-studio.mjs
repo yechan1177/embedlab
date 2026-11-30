@@ -5,9 +5,11 @@ import {breadboardNode, footprint, holeId, holeLabel, railColumns, railRows, rea
 import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 import {PRESETS as sensorScenarios} from './hardware-lab-model.mjs';
-import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs?v=29';
-import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=29';
-import {mountFieldPanel,mountWorkbenchResize,mountSensorPhotos} from './workbench-view.mjs?v=29';
+import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs?v=30';
+import {extraSensors,sensorAddress,sensorInput,sensorInterface,sensorValueLabel} from './sensor-catalog.mjs';
+import {applySensorPlan,sensorPlan} from './circuit-sensor-routes.mjs';
+import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=30';
+import {mountFieldPanel,mountWorkbenchResize,mountSensorPhotos} from './workbench-view.mjs?v=30';
 const profiles=listBoards();
 const profileKey='embedlab-circuit-board-v2';
 let selectedBoard=defaultBoardChoice();
@@ -84,7 +86,10 @@ const dock=mountCircuitDock({
 const generatedChoice=new Option('AI 코딩 · 자동 배치','generated');
 generatedChoice.disabled=true;
 ui.preset.add(generatedChoice);
-const photos=mountSensorPhotos(ui,benchModules);
+const photos=mountSensorPhotos(ui,benchModules,renderSensorGuide);
+ui['sensor-guide-choice'].replaceChildren(...photos.ids.map(id=>new Option(benchModules[id].name,id)));
+ui['sensor-guide-choice'].onchange=()=>photos.show(ui['sensor-guide-choice'].value);
+ui['sensor-connect-open'].onclick=()=>photos.show(photos.ids.includes(ui['part-type'].value)?ui['part-type'].value:ui['sensor-guide-choice'].value);
 const field=mountFieldPanel(ui,photos,stateNames,requestUpdate);
 mountWorkbenchResize(desk,ui['reset-workspace-size']);
 
@@ -347,11 +352,58 @@ function renderModules() {
     return card;
   }));
   ui['show-modules'].hidden=!available.length;
-  ui['bench-sensor-controls'].hidden=!available.some(id=>id!=='buzzer');
+  ui['bench-sensor-controls'].hidden=!available.some(id=>['tof','mic','env','camera','pi'].includes(id));
+  syncExtraSensors(available);
   ui['sensor-sketch'].hidden=!available.length||!supportsSensorProject();
   syncPartsButton();
   setGeometry(false);
   requestUpdate();
+}
+
+function renderSensorGuide(id) {
+  const plan=sensorPlan(project,id);
+  const sensor=extraSensors[id];
+  ui['sensor-guide-choice'].value=id;
+  ui['sensor-route-board'].textContent=profile.name+(sensor?' · '+sensorInterface(sensor)+
+    (sensor.address!==undefined?' '+sensorAddress(sensor):''):'');
+  ui['sensor-route-source'].href=profile.source;
+  ui['sensor-route-list'].replaceChildren(...plan.routes.map(route=>{
+    const row=document.createElement('li');
+    const description=document.createElement('span');
+    description.textContent=name(route.from)+' → '+(route.to?name(route.to):'추천 핀 없음');
+    const state=document.createElement('small');
+    state.dataset.routeState=route.status;
+    state.textContent={ready:'추천',connected:'연결됨',conflict:'기존 배선 확인',unavailable:'연결 가능한 입력 없음'}[route.status];
+    row.append(description,state);
+    return row;
+  }));
+  const ready=plan.routes.some(route=>route.status==='ready');
+  const status=ui['sensor-route-status'];
+  status.textContent=plan.status||(!ready?'추천한 단자에 연결되어 있습니다.':
+    plan.modules.length>1?'카메라와 Pi를 함께 배치합니다. 현재 보드의 핀맵을 사용합니다.':
+    '보드 핀맵과 현재 배선을 확인해 추천했습니다.');
+  const apply=ui['sensor-route-apply'];
+  apply.disabled=Boolean(plan.status)||!ready;
+  apply.onclick=()=>{
+    try {
+      const {modules,wires}=applySensorPlan(project,sensorPlan(project,id));
+      Object.assign(project,{modules,wires});
+      finishSensorPlacement(id);
+    } catch(error) {status.textContent=error.message;}
+  };
+  const manual=ui['sensor-add-unwired'];
+  manual.disabled=Boolean(project.modules?.includes(id));
+  manual.onclick=()=>{
+    project.modules??=[];
+    if(!project.modules.includes(id))project.modules.push(id);
+    finishSensorPlacement(id);
+  };
+}
+function finishSensorPlacement(id) {
+  ui['sensor-photo'].close();
+  if(ui['wiring-view'].hidden)ui['show-wiring'].click();
+  renderModules();
+  focusPort(modulePort(id,benchModules[id].ports[0]));
 }
 
 function positionModule(card,index) {
@@ -377,11 +429,44 @@ ui['show-modules'].onclick=()=>{
 };
 
 const stimulusFields={'bench-distance':'distanceCm','bench-sound':'soundLevel','bench-temperature':'temperatureC','bench-vision-age':'cameraAgeMs'};
+const extraPicker=ui['extra-sensor-choice'],extraCase=ui['extra-sensor-case'],extraValue=ui['extra-sensor-value'];
+function syncExtraSensors(available=project.modules??[]) {
+  const ids=available.filter(id=>Object.hasOwn(extraSensors,id));
+  ui['extra-sensor-controls'].hidden=!ids.length;
+  const previous=extraPicker.value;
+  extraPicker.replaceChildren(...ids.map(id=>new Option(extraSensors[id].name,id)));
+  if(ids.includes(previous))extraPicker.value=previous;
+  if(ids.length)selectExtraSensor();
+}
+function selectExtraSensor() {
+  const id=extraPicker.value;
+  const spec=extraSensors[id];
+  if(!spec)return;
+  const value=sensorInput(stimulus,id);
+  ui['extra-value-label'].textContent=spec.label+(spec.unit?' ('+spec.unit+')':' (0 또는 1)');
+  Object.assign(extraValue,{min:String(spec.min),max:String(spec.max),step:String(spec.step),value:String(value)});
+  extraCase.replaceChildren(new Option('직접 설정','custom'),...spec.cases.map(([label,value])=>new Option(label,value)));
+  extraCase.value=spec.cases.some(([,item])=>item===value)?String(value):'custom';
+}
+extraPicker.onchange=()=>{selectExtraSensor();requestUpdate();};
+extraCase.onchange=()=>{
+  if(extraCase.value==='custom')return;
+  extraValue.value=extraCase.value;
+  extraValue.dispatchEvent(new Event('input'));
+};
+extraValue.oninput=()=>{
+  if(!extraValue.value||!extraValue.checkValidity())return;
+  const id=extraPicker.value,value=extraValue.valueAsNumber;
+  stimulus.extra??={};
+  stimulus.extra[id]=value;
+  extraCase.value=extraSensors[id].cases.some(([,item])=>item===value)?String(value):'custom';
+  requestUpdate();
+};
 function syncStimulus() {
   for(const [id,key] of Object.entries(stimulusFields))ui[id].value=stimulus[key];
   ui['bench-person'].checked=stimulus.person;
   ui['bench-scenario'].value=Object.entries(sensorScenarios).find(([id,values])=>
-    ui['bench-scenario'].querySelector('option[value="'+id+'"]')&&Object.keys(stimulus).every(key=>stimulus[key]===values[key]))?.[0]??'custom';
+    ui['bench-scenario'].querySelector('option[value="'+id+'"]')&&Object.entries(values).every(([key,value])=>key==='label'||stimulus[key]===value))?.[0]??'custom';
 }
 for(const [id,key] of Object.entries(stimulusFields))ui[id].oninput=()=>{
   if(ui[id].value!==''&&ui[id].checkValidity()) {
@@ -395,7 +480,7 @@ ui['bench-scenario'].onchange=()=>{
   const selected=sensorScenarios[ui['bench-scenario'].value];
   if(!selected)return;
   const {label,...values}=selected;
-  stimulus=values;
+  stimulus={...values,extra:stimulus.extra??{}};
   syncStimulus();
   requestUpdate();
 };
@@ -832,13 +917,17 @@ function requestUpdate() {
 }
 
 function renderSensorState(hardware) {
-  const {data,csi}=hardware;
+  const {data,csi,readings}=hardware;
   const alarm=buzzerActive(project,analysis.frames[0]);
   for(const card of ui['bench-modules'].children) {
     const id=card.dataset.module;
     let ready,text;
     if(id==='buzzer') {
       ready=alarm;text=alarm?'구동 신호 감지':'대기';
+    } else if(readings[id]) {
+      const reading=readings[id];
+      ready=reading.valid;
+      text=ready?sensorValueLabel(id,reading.value):'연결 확인';
     } else if(id==='camera') {
       ready=csi;text=csi?'CSI 연결':'CSI 미연결';
     } else {
@@ -847,6 +936,11 @@ function renderSensorState(hardware) {
     }
     card.dataset.ready=String(ready);
     card.querySelector('.module-status').textContent=text;
+  }
+  const current=readings[extraPicker.value];
+  if(current) {
+    const result=current.valid?'읽은 값 · '+sensorValueLabel(extraPicker.value,current.value):'값을 읽을 수 없습니다. 전원과 단자를 확인하세요.';
+    if(ui['extra-sensor-status'].textContent!==result)ui['extra-sensor-status'].textContent=result;
   }
   const state=ui['bench-sensor-state'];
   state.textContent=(preset==='generated'?'기본 안전 판정 참고 · ':'현재 입력 기준 · ')+stateNames[data.decision.state];
@@ -1199,6 +1293,7 @@ ui.undo.addEventListener('click',()=>{if (project.wires.length) removeWire(proje
 ui['add-part'].addEventListener('click',()=>{
   const kind=ui['part-type'].value;
   if(Object.hasOwn(benchModules,kind)) {
+    if(photos.ids.includes(kind)){photos.show(kind);return;}
     project.modules??=[];
     if(!project.modules.includes(kind))project.modules.push(kind);
     renderModules();
@@ -1222,6 +1317,7 @@ ui['part-type'].onchange=()=>syncPartsButton();
 function syncPartsButton() {
   const kind=ui['part-type'].value;
   ui['add-part'].disabled=Object.hasOwn(benchModules,kind) ? project.modules?.includes(kind) : project.parts.length>=8;
+  if(photos.ids.includes(kind))ui['sensor-guide-choice'].value=kind;
 }
 ui['cancel-part'].addEventListener('click',()=>ui['part-edit'].close());
 ui['rotate-part'].onclick=()=>{

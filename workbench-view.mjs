@@ -1,3 +1,5 @@
+import {extraSensors} from './sensor-catalog.mjs';
+
 const adafruit = (image, product) => ({
   image:'https://www.adafruit.com/images/480x360/'+image+'.jpg',
   url:'https://www.adafruit.com/product/'+product,
@@ -8,6 +10,7 @@ const sensorPhotos = {
   mic:adafruit('1713-03',1713),
   env:adafruit('5046-05',5046),
   camera:adafruit('5657-04',5657),
+  ...Object.fromEntries(Object.entries(extraSensors).map(([id,sensor])=>[id,sensor.photo])),
   pi:{
     image:'https://assets.raspberrypi.com/static/c671804c05a51efc4e3c2a1bdcbafbcf/e58b5/raspberry-pi-5.png',
     url:'https://www.raspberrypi.com/products/raspberry-pi-5/',
@@ -15,11 +18,28 @@ const sensorPhotos = {
   },
 };
 
-export function mountSensorPhotos(ui,modules) {
+export function mountSensorPhotos(ui,modules,onShow) {
   const dialog=ui['sensor-photo'], image=ui['sensor-photo-image'], status=ui['sensor-photo-status'];
   image.onerror=()=>{image.hidden=true;status.hidden=false;};
   image.onload=()=>{image.hidden=false;status.hidden=true;};
-  return {button(id,small=false) {
+  function show(id) {
+    const photo=sensorPhotos[id];
+    if(!photo)return;
+    const name=modules[id].name;
+    ui['sensor-photo-title'].textContent=name;
+    ui['sensor-photo-ports'].textContent='작업대에서 쓰는 단자 · '+modules[id].ports.join(' · ');
+    ui['sensor-photo-source'].textContent=photo.credit+' 원본 보기';
+    ui['sensor-photo-source'].href=photo.url;
+    image.alt=name+' 제품 실물 사진';
+    if(image.getAttribute('src')!==photo.image) {
+      image.hidden=true;
+      status.hidden=true;
+      image.src=photo.image;
+    }
+    onShow(id);
+    if(!dialog.open)dialog.showModal();
+  }
+  return {show,ids:Object.keys(sensorPhotos),button(id,small=false) {
     const photo=sensorPhotos[id];
     if(!photo)return null;
     const name=modules[id].name;
@@ -36,19 +56,7 @@ export function mountSensorPhotos(ui,modules) {
     thumbnail.onerror=()=>{thumbnail.hidden=true;button.dataset.imageFailed='true';};
     button.append(thumbnail);
     if(!small)button.append(name);
-    button.onclick=()=>{
-      ui['sensor-photo-title'].textContent=name;
-      ui['sensor-photo-ports'].textContent='작업대에서 쓰는 단자 · '+modules[id].ports.join(' · ');
-      ui['sensor-photo-source'].textContent=photo.credit+' 원본 보기';
-      ui['sensor-photo-source'].href=photo.url;
-      image.alt=name+' 제품 실물 사진';
-      if(image.src!==photo.image) {
-        image.hidden=true;
-        status.hidden=true;
-        image.src=photo.image;
-      }
-      dialog.showModal();
-    };
+    button.onclick=()=>show(id);
     return button;
   }};
 }
