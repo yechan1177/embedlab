@@ -130,12 +130,22 @@ export function mountFieldPanel(ui,photos,stateNames,refresh) {
     const distanceLabel=next.distance+' cm';
     if(ui['field-distance-value'].value!==distanceLabel)ui['field-distance-value'].value=distanceLabel;
     if(scenario.value!==ui['bench-scenario'].value)scenario.value=ui['bench-scenario'].value;
+    ui['field-wiring-test'].hidden=!next.route;
+    if(next.route) {
+      const picker=ui['field-uart-route'];
+      picker.value=next.route.mode;
+      picker.disabled=!next.route.canChange;
+      const route=next.route;
+      const label=route.mode==='correct'?'Pi TX → '+route.expected:route.actual?'오배선 · Pi TX → '+route.actual:'Pi TX 미연결';
+      if(ui['field-uart-info'].textContent!==label)ui['field-uart-info'].textContent=label;
+    }
     run.disabled=next.running||!next.powered;
     stop.disabled=!next.running;
     const colors={green:'초록',yellow:'노랑',red:'빨강'};
     const outputs=next.lamps.length?'표시등 '+[...new Set(next.lamps)].map(color=>colors[color]).join('·')+' 켜짐':'표시등 꺼짐';
-    const diagnosis=next.state?'센서 입력 '+stateNames[next.state]+' · ':'';
+    const diagnosis=next.state?'코드 판정 '+stateNames[next.state]+' · ':next.running?'코드 판정 대기 · ':'코드 정지 · ';
     const message=next.powered?diagnosis+outputs+' · 부저 '+(next.buzzer?'울림':'꺼짐'):'작업대 전원 차단';
+    result.dataset.state=next.powered?next.state??'':'FAULT';
     if(result.textContent!==message)result.textContent=message;
     const moduleKey=next.modules.join(',');
     if(shownModules!==moduleKey) {

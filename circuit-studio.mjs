@@ -1,15 +1,15 @@
 import {
   GROUND, SUPPLY, SUPPLY_5V, PWM, REF_VOLTAGE, PARTS, createProject, pinId, simulateCircuit, resistance, voltage, electricalNode, pinMode, setPinMode,
-} from './circuit-engine.mjs?v=25';
+} from './circuit-engine.mjs?v=32';
 import {breadboardNode, footprint, holeId, holeLabel, railColumns, railRows, readHole, terminalColumns, terminalRows} from './breadboard.mjs';
 import {H743_PROFILE} from './board-profiles.mjs';
 import {addBoard, defaultBoardChoice, describeProfilePad, fillBoardChoices, listBoards, mountBoardVisual,rememberBoardChoice} from './workbench-boards.mjs';
 import {PRESETS as sensorScenarios} from './hardware-lab-model.mjs';
-import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs?v=30';
+import {benchModules,benchSensors,buzzerActive,createSensorProject,formatPadCode,modulePort,newStimulus,projectAlarmPins} from './circuit-modules.mjs?v=32';
 import {extraSensors,sensorAddress,sensorInput,sensorInterface,sensorValueLabel} from './sensor-catalog.mjs';
 import {applySensorPlan,sensorPlan} from './circuit-sensor-routes.mjs';
-import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=30';
-import {mountFieldPanel,mountWorkbenchResize,mountSensorPhotos} from './workbench-view.mjs?v=30';
+import {mountCircuitDock,stateNames} from './circuit-dock.mjs?v=32';
+import {mountFieldPanel,mountWorkbenchResize,mountSensorPhotos} from './workbench-view.mjs?v=32';
 const profiles=listBoards();
 const profileKey='embedlab-circuit-board-v2';
 let selectedBoard=defaultBoardChoice();
@@ -864,14 +864,21 @@ function requestUpdate() {
     const ammeter=tool==='dmm' && mode==='current' && red && black ? [red,black] : undefined;
     const hardware=project.modules?.length?benchSensors(project,stimulus):null;
     project.analogSignals=hardware?.analogSignals??{};
+    project.timedSignals=hardware?.timedSignals??{};
     const usesPWM=[...project.wires.flatMap(({a,b})=>[a,b]),red,black].some(id=>pinMode(project,id)==='pwm');
     analysis=simulateCircuit(project,{seconds:usesPWM?8/project.frequency:0,points:161,ammeter});
     if(hardware)renderSensorState(hardware);
     const activeBuzzer=buzzerActive(project,analysis.frames[0]);
     renderOutputs(activeBuzzer);
+    dock.invalidateDiagnosis();
+    ui['sensor-meter-actions'].hidden=!hardware;
+    ui['meter-mic-power'].hidden=!project.modules.includes('mic');
+    ui['meter-adc-scope'].hidden=!project.modules.includes('mic');
+    ui['meter-uart-continuity'].hidden=!project.modules.includes('pi')||!profile.bindings.uartRx;
+    ui['meter-uart-scope'].hidden=ui['meter-uart-continuity'].hidden;
     if(!ui['field-view'].hidden)field.update({
-      ready:preset==='sensor'&&supportsSensorProject(),powered:project.power&&!analysis.fault,running:dock.isRunning(),
-      state:hardware?.data.decision.state,distance:stimulus.distanceCm,
+      ready:supportsSensorProject()&&(preset==='sensor'||project.modules.includes('tof')),powered:project.power&&!analysis.fault,running:dock.isRunning(),
+      state:dock.lastState(),distance:stimulus.distanceCm,route:fieldRoute(hardware),
       lamps:project.parts.filter(part=>part.kind==='led'&&part.color&&analysis.led[part.id]>.0001).map(part=>part.color),
       buzzer:activeBuzzer,
       modules:project.modules,
@@ -887,9 +894,11 @@ function requestUpdate() {
         color: key==='ch1'?'#52ecd4':'#ffc378',label:probeLabels[key],
       }));
       ui['scope-span'].textContent=ui.timebase.value+' ms';
+      const missingChannels=plotted.filter((channel,index)=>probes[index?'ch2':'ch1']&&!channel.data.some(Number.isFinite)).map(channel=>channel.label);
       ui['scope-note'].textContent=analysis.fault?faultLabel[analysis.fault]+'으로 출력을 차단했습니다.' :
         !(probes.ch1||probes.ch2)?'CH1을 고른 뒤 파형을 볼 핀을 선택하세요.' :
-        plotted.some(channel=>channel.data.some(value=>value!=null))?'시간 커서를 움직여 각 채널의 전압을 읽으세요.' :
+        missingChannels.length?missingChannels.join('·')+'에서 파형을 측정하지 못했습니다. 연결과 기준 접지를 확인하세요.':
+        plotted.some(channel=>channel.data.some(Number.isFinite))?'시간 커서를 움직여 각 채널의 전압을 읽으세요.' :
         '선택한 핀이 기준 전위에 연결돼 있는지 확인하세요.';
       drawScope();
     } else {
@@ -1060,6 +1069,46 @@ function connect(a,b) {
   clearChoice();
   requestUpdate();
 }
+function fieldRoute(hardware) {
+  const link=hardware?.connections.find(item=>item.port==='camera.TX'&&item.present);
+  if(!link?.expected)return null;
+  return {mode:link.matches?'correct':link.actual?'wrong':'missing',actual:link.actual?name(link.actual):null,
+    expected:name(link.expected), canChange:project.wires.filter(({a,b})=>a===link.id||b===link.id).length<=1};
+}
+
+ui['field-uart-route'].onchange=()=>{
+  const port=modulePort('pi','TX');
+  const current=project.wires.filter(({a,b})=>a===port||b===port);
+  if(current.length>1)return;
+  const desired=ui['field-uart-route'].value;
+  const available=project.wires.filter(wire=>!current.includes(wire));
+  const reserved=new Set([...available.flatMap(({a,b})=>[a,b]),...Object.values(profile.bindings)].map(circuitNode));
+  const inputs=Object.keys(profile.pins).filter(id=>pinMode(project,id)==='input'&&!reserved.has(circuitNode(id)));
+  const wrong=inputs.includes('CN9.6')?'CN9.6':inputs[0];
+  const target=desired==='correct'?profile.bindings.uartRx:desired==='wrong'?wrong:null;
+  if(desired!=='missing'&&!target) {requestUpdate();return;}
+  project.wires=available;
+  if(target)connect(port,target);
+  renderConnectionList();
+  requestUpdate();
+};
+
+function useMeter(mode, red, black) {
+  Object.assign(probes,{red,black});
+  ui['dmm-mode'].value=mode;
+  selectTool('dmm');
+}
+function useScope(ch1,ch2,time) {
+  Object.assign(probes,{ch1,ch2,'scope-gnd':physicalId(GROUND)});
+  ui.timebase.value=time;
+  ui.vscale.value='1';
+  selectTool('scope');
+}
+ui['meter-board-power'].onclick=()=>useMeter('voltage',physicalId(SUPPLY),physicalId(GROUND));
+ui['meter-mic-power'].onclick=()=>useMeter('voltage',modulePort('mic','VCC'),physicalId(GROUND));
+ui['meter-uart-continuity'].onclick=()=>useMeter('continuity',modulePort('pi','TX'),profile.bindings.uartRx);
+ui['meter-uart-scope'].onclick=()=>useScope(modulePort('pi','TX'),profile.bindings.uartRx,'1');
+ui['meter-adc-scope'].onclick=()=>useScope(profile.bindings.adc,'','5');
 function inspectPad(id) {
   const pad=profile.pins[id];
   if (!pad) return true;
@@ -1642,3 +1691,8 @@ renderComponents();
 renderModules();
 syncStimulus();
 dock.open(preset,selectedBoard);
+if(new URLSearchParams(location.search).get('lab')==='safety'&&supportsSensorProject()) {
+  ui.preset.value='sensor';
+  ui.preset.dispatchEvent(new Event('change'));
+  ui['show-field'].click();
+}

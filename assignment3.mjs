@@ -17,7 +17,7 @@ function run() {
   result = replay(replayCases.find(spec => spec.key === picker.value));
   const cards = document.querySelector('#cards');
   document.querySelector('#outcome').dataset.pass = result.pass;
-  document.querySelector('#test-status').textContent = result.pass ? '테스트 통과' : '테스트 실패';
+  document.querySelector('#test-status').textContent = result.pass ? '경보가 예상대로 동작했습니다' : '경보가 예상과 다르게 동작했습니다';
   document.querySelector('#test-explanation').textContent = result.pass
     ? situations[result.case][1] : `예상한 결과는 ‘${stateText(result.expected)}’입니다. 개선 후 결과를 확인하세요.`;
   cards.replaceChildren();

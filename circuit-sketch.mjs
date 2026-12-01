@@ -1,6 +1,6 @@
 import {executeProject,tokenizer} from './circuit-interpreter.mjs';
-import {electricalNode,GROUND,pinMode,REF_VOLTAGE,setPinMode,simulateCircuit,voltage} from './circuit-engine.mjs?v=25';
-import {benchSensors} from './circuit-modules.mjs?v=30';
+import {electricalNode,GROUND,pinMode,REF_VOLTAGE,setPinMode,simulateCircuit,voltage} from './circuit-engine.mjs?v=32';
+import {benchSensors} from './circuit-modules.mjs?v=32';
 import {extraSensors,missingSensorValue,sensorAddress} from './sensor-catalog.mjs';
 import {inputCandidates} from './circuit-sensor-routes.mjs';
 
@@ -60,9 +60,10 @@ export function compileCircuit(source,project,stimulus,resume) {
       String(pin)+'은(는) 선택한 보드에서 코드로 제어할 수 있는 GPIO가 아닙니다.');
     return ids[0];
   };
-  const {data,analogSignals,readings}=project.modules?.length ? benchSensors(working,stimulus) :
-    {data:{input:{},ready:{}},analogSignals:{},readings:{}};
+  const {data,analogSignals,timedSignals,readings}=project.modules?.length ? benchSensors(working,stimulus) :
+    {data:{input:{},ready:{}},analogSignals:{},timedSignals:{},readings:{}};
   working.analogSignals=analogSignals;
+  working.timedSignals=timedSignals;
   const profile=project.profile;
   const directions=new Set(resume?.directions??[]);
   const outputs=new Set();

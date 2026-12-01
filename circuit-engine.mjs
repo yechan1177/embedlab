@@ -120,7 +120,10 @@ function outputSources(project, profile) {
     sources.push({id,volts:mode==='pwm'?null:mode==='high'?REF_VOLTAGE:0,g:1/40});
   }
   for(const [id,samples] of Object.entries(project.analogSignals??{})) {
-    if(samples.length) sources.push({id,samples,volts:samples[0],mean:samples.reduce((sum,value)=>sum+value,0)/samples.length,g:1/1000});
+    if(samples.length) sources.push({id,samples,rate:16000,volts:samples[0],mean:samples.reduce((sum,value)=>sum+value,0)/samples.length,g:1/1000});
+  }
+  for(const [id,{samples,rate,idle}] of Object.entries(project.timedSignals??{})) {
+    if(samples.length) sources.push({id,samples,rate,idle,volts:idle,mean:idle,g:1/100});
   }
   return sources;
 }
@@ -236,8 +239,11 @@ function step(net, project, time, dt, memory, prev, staticAverage) {
     const system=matrix(net.count);
     if (powered) {
       for(const source of net.drivers) {
-        const sourceLevel=source.samples ?
-          (staticAverage?source.mean:source.samples[Math.floor(time*16000)%source.samples.length]) : source.volts??level;
+        let sourceLevel=source.volts??level;
+        if(source.samples) {
+          const index=Math.floor(time*source.rate);
+          sourceLevel=staticAverage?source.mean:source.idle===undefined?source.samples[index%source.samples.length]:source.samples[index]??source.idle;
+        }
         stamp(system,source.node,-1,source.g,sourceLevel);
       }
     }

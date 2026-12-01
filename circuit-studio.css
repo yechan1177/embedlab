@@ -367,6 +367,16 @@ nav .workspace-link:hover {color:var(--accent)}
 .debug-diagnostics {display:grid;gap:6px;list-style:none;padding:0;margin:0}
 .debug-diagnostics li {display:grid;gap:3px;border-left:3px solid #b3c9ed;background:#f3f7fc;padding:5px 8px;font-size:.8rem}
 .debug-diagnostics button {justify-self:start}
+.debug-auto-result {display:grid;gap:9px;padding:11px;border:1px solid #d0dfef;border-radius:10px;background:#f5f9fe;color:#23384e;font-size:.83rem}
+.debug-auto-result h3,.debug-auto-result p {margin:0}
+.debug-auto-result h3 {font-size:.93rem}
+.debug-auto-result canvas {display:block;width:100%;border-radius:7px}
+.debug-auto-result ul {padding-inline-start:18px;margin:6px 0}
+#debug-auto-ai-block {display:grid;gap:5px;padding:9px;border-left:3px solid #6f92c8;background:#eaf2fc}
+#debug-auto-ai {white-space:pre-wrap;overflow-wrap:anywhere;max-height:17rem;overflow:auto}
+#debug-auto-status {overflow-wrap:anywhere}
+#field-wiring-test {padding-block:3px 7px}
+#field-wiring-test span {font-size:.84rem;color:#526a82}
 .bench-dock input[type=file] {max-width:100%;font-size:.76rem;margin-top:5px}
 #debug-image-preview {display:block;max-width:100%;max-height:155px;object-fit:contain;border-radius:5px}
 .sensor-controls {gap:7px}
@@ -414,6 +424,9 @@ nav .workspace-link:hover {color:var(--accent)}
 .field-distance input {grid-column:1/-1;width:100%;margin:0}
 .field-distance output {font-variant-numeric:tabular-nums}
 #field-result {padding:8px 12px;margin:0;color:#263f5b;font-weight:720;font-size:.87rem}
+#field-result[data-state="NORMAL"] {background:#e7f6ed;color:#145637}
+#field-result:is([data-state="DEGRADED"],[data-state="WARNING"]) {background:#fff2cf;color:#70480c}
+#field-result:is([data-state="DANGER"],[data-state="FAULT"]) {background:#ffe9e5;color:#8f2c25}
 .field-sensor-photo {display:inline-flex;align-items:center;gap:5px}
 .field-sensor-photo img {width:26px;height:23px;object-fit:contain}
 .module-photo {padding:0;flex:0 0 27px;width:27px;height:23px;overflow:hidden;background:#fff;border:1px solid #abc0c6;border-radius:4px}

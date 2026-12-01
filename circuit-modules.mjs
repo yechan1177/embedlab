@@ -1,7 +1,7 @@
 import {MODULES, EXPECTED_WIRES, DEFAULT_STIMULUS, simulateHardware} from './hardware-lab-model.mjs';
 import {DEFAULT_BOARD_ID, getBoard} from './hardware-registry.mjs';
 import {SIGNAL_ROLES} from './board-profiles.mjs';
-import {createProject, pinMode, electricalNode, sameIdealNet, REF_VOLTAGE, GROUND, setPinMode, simulateCircuit, voltage} from './circuit-engine.mjs?v=25';
+import {createProject, pinMode, electricalNode, sameIdealNet, REF_VOLTAGE, GROUND, setPinMode, simulateCircuit, voltage} from './circuit-engine.mjs?v=32';
 
 import {extraSensors} from './sensor-catalog.mjs';
 import {applySensorPlan,modulePort,sampleExtraSensors,sensorPlan} from './circuit-sensor-routes.mjs';
@@ -19,6 +19,19 @@ export const benchModules=Object.freeze({...safetyModules,...Object.fromEntries(
 )});
 const destination=(port)=>'module.'+port.replace(/^camera\./,'pi.');
 export const newStimulus=()=>({...DEFAULT_STIMULUS,extra:{}});
+
+function visionFrame(person) {
+  // Snapshot of the 115200 8N1 framing used by the Pi sender. Sequence 0.
+  const payload=[0,0,0,0,Number(Boolean(person))];
+  let crc=0;
+  for(const value of payload) {
+    crc^=value;
+    for(let i=0;i<8;i++)crc=((crc<<1)^(crc&128?7:0))&255;
+  }
+  const bytes=[0xa5,...payload,crc];
+  return [...Array(6).fill(1),...bytes.flatMap(byte=>[0,...Array.from({length:8},(_,bit)=>(byte>>bit)&1),1])]
+    .map(bit=>bit*REF_VOLTAGE);
+}
 
 export function benchSensors(project,stimulus=DEFAULT_STIMULUS) {
   const powered=project.power;
@@ -40,12 +53,14 @@ export function benchSensors(project,stimulus=DEFAULT_STIMULUS) {
   });
   const wires=Object.fromEntries(connections.filter(link=>link.ready).map(link=>[link.port,board.wires[link.port]]));
   const data=simulateHardware({boardId:board.id,wires,stimulus});
-  const micPower=powered&&connections.filter(link=>link.unit==='mic'&&!link.port.endsWith('.OUT')).every(link=>link.matches);
+  const micPower=powered&&present.has('mic')&&connections.filter(link=>link.unit==='mic'&&!link.port.endsWith('.OUT')).every(link=>link.matches);
   const rawMic=micPower ? (data.ready.mic?data:simulateHardware({stimulus})).adcSamples : [];
   const analogSignals=rawMic.length?{[modulePort('mic','OUT')]:rawMic.map(count=>count*REF_VOLTAGE/4095)}:{};
   const extras=sampleExtraSensors(project,stimulus,same);
+  const txActive=powered&&csi&&connections.find(link=>link.port==='camera.GND')?.matches;
+  const timedSignals=txActive?{[modulePort('pi','TX')]:{samples:visionFrame(stimulus.person),rate:115200,idle:REF_VOLTAGE}}:{};
   return {data,connections:[...connections,...extras.connections],csi,
-    analogSignals:{...analogSignals,...extras.analogSignals},readings:extras.readings};
+    analogSignals:{...analogSignals,...extras.analogSignals},timedSignals,readings:extras.readings};
 }
 
 export function buzzerActive(project,frame) {

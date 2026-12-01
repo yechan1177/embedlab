@@ -1,15 +1,16 @@
-import {compileCircuit} from './circuit-sketch.mjs?v=30';
+import {compileCircuit} from './circuit-sketch.mjs?v=32';
 import {inspectExample,readyExample} from './circuit-ai-example.mjs?v=30';
-import {benchModules,benchSensors,gpioExample,sensorExample} from './circuit-modules.mjs?v=30';
+import {benchModules,benchSensors,gpioExample,sensorExample} from './circuit-modules.mjs?v=32';
 import {extraSensors,sensorAddress,sensorCombinations} from './sensor-catalog.mjs';
 import {sensorPlan} from './circuit-sensor-routes.mjs';
-import {pinMode} from './circuit-engine.mjs?v=25';
+import {pinMode,simulateCircuit} from './circuit-engine.mjs?v=32';
+import {drawDiagnosticWaveforms,measureDiagnostics,measurementFacts,waveformBrief} from './circuit-diagnostics.mjs?v=32';
 
 export const stateNames={NORMAL:'정상',WARNING:'주의',DANGER:'위험',DEGRADED:'일부 센서 점검',FAULT:'거리 센서 오류'};
 
 export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,openExample}) {
   const edit=ui['sketch-source'];
-  let result=null,index=-1,timer=null,running=false,boardKey='',debugLine=0;
+  let result=null,index=-1,timer=null,running=false,boardKey='',debugLine=0,lastState=null,diagnosis=null;
   let image=null,imageUrl='',aiIntent='code';
   const tabs=[...document.querySelectorAll('[data-bench-panel]')];
   function show(panel,scroll=true) {
@@ -42,6 +43,7 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
 
   function open(preset,key) {
     cancel('');
+    clearDiagnosis();
     resetPreview();
     result=null;index=-1;boardKey=key;
     showStep(null);
@@ -90,6 +92,9 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     ui['debug-line'].hidden=!debugLine;
     if(debugLine)ui['debug-line'].textContent=debugLine+'행  '+source.trim();
     ui['sketch-serial'].textContent=snapshot?.logs?.slice(-30).join('\n')||'출력 없음';
+    const output=snapshot?.logs?.at(-1);
+    const state=Object.hasOwn(stateNames,output)?output:null;
+    if(lastState!==state) {lastState=state;update();}
     const {project}=context();
     const modes=new Set(Object.keys(snapshot?.gpio??{}));
     const outputPins=new Map();
@@ -102,11 +107,42 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     ui['sketch-variables'].textContent=values.join('\n')||'실행 전';
   }
 
-  function checks(observed=result) {
+  function inspect(observed) {
     const {project,stimulus}=context();
-    const list=ui['debug-diagnostics'];
-    const notes=[];
-    function append(title,text,action) {
+    const findings=[];
+    const append=(title,text,action)=>findings.push({title,text,action});
+    const hardware=benchSensors(project,stimulus);
+    for(const error of observed?.diagnostics??[]) {
+      append(error.line+'행 · '+error.title,error.message,()=>jump(error.line));
+    }
+    if(!project.power)append('작업대 전원 꺼짐','전원을 켜고 회로를 다시 확인하세요.');
+    const last=observed?.trace?.at(-1);
+    const fault=simulateCircuit({...project,gpio:last?.gpio??project.gpio,duty:last?.duty??project.duty,
+      analogSignals:hardware.analogSignals},{points:2}).fault;
+    if(fault)append('전원 보호 작동','전선 목록에서 같은 경로에 묶인 출력과 전원을 확인하세요.');
+    for(const link of hardware.connections.filter(item=>item.present&&!item.matches)) {
+      const port=describe(link.id);
+      const actual=link.actual?describe(link.actual):null;
+      const expected=link.expected?describe(link.expected):null;
+      append(port+' · '+(actual?'오배선':'미연결'),
+        [actual&&'현재 '+actual,expected?'연결할 단자 '+expected:'보드에 호환 단자가 지정되어 있는지 확인하세요.'].filter(Boolean).join(' → '),
+        ()=>focusPort(link.id));
+    }
+    const camera=project.modules?.includes('camera'),pi=project.modules?.includes('pi');
+    if((camera||pi)&&!hardware.csi)append('카메라 CSI 경로 끊김',
+      'Camera Module 3의 CSI와 Raspberry Pi 5의 CSI가 모두 있는지 확인하고 연결하세요.',
+      ()=>focusPort(pi?'module.pi.CSI':'module.camera.CSI'));
+    if(hardware.data.ready.camera&&!hardware.data.decision.visionFresh)append('영상 데이터 제외',
+      '영상 시간차 '+stimulus.cameraAgeMs+' ms · 허용 범위 0–1500 ms');
+    if(hardware.data.ready.tof&&!hardware.data.input.tofOk)append('거리 센서 값 무효',
+      '거리 센서 연결은 확인됐으나 현재 입력으로 유효한 거리값을 만들지 못했습니다.');
+    return findings;
+  }
+
+  function checks(observed=result) {
+    const findings=inspect(observed);
+    const notes=(findings.length?findings:[{title:'검사 범위 내 추가 이상 없음',
+      text:'연결된 센서 단자와 현재 입력에서 실행한 코드 경로를 확인했습니다.'}]).map(({title,text,action})=>{
       const row=document.createElement('li');
       const label=document.createElement('strong');
       label.textContent=title;
@@ -118,25 +154,10 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
         button.type='button';button.textContent='위치 보기';button.onclick=action;
         row.append(button);
       }
-      notes.push(row);
-    }
-    for(const error of observed?.diagnostics??[]) {
-      append(error.line+'행 · '+error.title,error.message,()=>jump(error.line));
-    }
-    if(!project.power)append('작업대 전원 꺼짐','전원을 켜고 회로를 다시 확인하세요.');
-    if(project.modules?.length) {
-      const hardware=benchSensors(project,stimulus);
-      for(const link of hardware.connections.filter(item=>item.present&&!item.matches)) {
-        const pin=link.actual?describe(link.actual):'미연결';
-        append(describe(link.id),pin+' → '+(link.expected?describe(link.expected):'핀맵에서 설계 핀 지정'),()=>focusPort(link.id));
-      }
-      if(project.modules.includes('pi')&&!hardware.csi)append('카메라 CSI 경로 끊김','Camera Module 3의 CSI를 Raspberry Pi 5의 CSI에 연결하세요.',()=>focusPort('module.pi.CSI'));
-      if(hardware.data.ready.camera&&!hardware.data.decision.visionFresh)append('영상 데이터 제외','영상 나이 '+stimulus.cameraAgeMs+' ms · 허용 범위 0–1500 ms');
-    }
-    const fault=ui.power.classList.contains('fault')?ui.power.innerText:'';
-    if(fault)append('전원 보호 작동',fault+' · 전선 목록에서 같은 경로에 묶인 출력과 전원을 확인하세요.');
-    if(!notes.length)append('검사 완료','현재 배선과 확인한 코드에서 오류가 발견되지 않았습니다.');
-    list.replaceChildren(...notes);
+      return row;
+    });
+    ui['debug-diagnostics'].replaceChildren(...notes);
+    return findings;
   }
 
   function jump(line) {
@@ -154,6 +175,7 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     result=collect();
     index=-1;
     show('debug');
+    ui['debug-status'].closest('details').open=true;
     checks();
     showStep(null);
     ui['debug-status'].textContent=result.trace.length?'다음 줄을 누르면 해당 줄의 출력이 회로에 적용됩니다.':'실행할 코드가 없습니다. 검사 결과를 확인하세요.';
@@ -217,7 +239,10 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
   ui['debug-sketch'].onclick=debugStart;
   ui['step-sketch'].onclick=()=>next();
   ui['continue-sketch'].onclick=()=>next(true);
-  ui['debug-check'].onclick=()=>{checks(collect());ui['debug-status'].textContent='현재 회로와 코드를 검사했습니다.';};
+  ui['debug-check'].onclick=()=>{
+    const findings=checks(collect());
+    ui['debug-status'].textContent=findings.length?'현재 회로에서 확인한 이상 '+findings.length+'건':'현재 회로와 코드를 검사했습니다.';
+  };
   edit.oninput=()=>{
     cancel('코드가 변경되었습니다. 실행을 눌러 적용하세요.');
     result=null;
@@ -238,14 +263,12 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
       .map(link=>describe(link.id)+' · 관찰 '+(link.actual?describe(link.actual):'미연결')+' · 설계 '+describe(link.expected)).join('\n');
     const log=(execution.logs??[]).slice(-12).join('\n');
     if(aiIntent==='diagnose')return [
-      '다음 가상 회로 고장을 한국어 세 줄로 설명하세요. 관찰, 수정 한 가지, 같은 입력의 재시험 순서입니다.',
-      '핀 번호와 신호 이름은 검증된 관찰에서 그대로 인용하세요. 이미지에서 읽기 어려운 값은 추정하지 마세요.',
-      '검증된 관찰\n'+(problems||'필수 단자의 오배선이나 단선이 발견되지 않았습니다.'),
-      '시리얼 출력\n'+(log||'출력 없음'),
-      '계측 화면 · '+ui.reading.textContent+' '+ui['reading-unit'].textContent+' / '+ui['cursor-readout'].textContent,
-      '현재 조건 · 거리 '+stimulus.distanceCm+' cm · 영상 나이 '+stimulus.cameraAgeMs+' ms',
-      '설계에서 UART 입력은 '+describe(project.profile.bindings.uartRx)+'입니다.',
-      '실행 결과 · '+(errors||'코드 실행 오류 없음'),
+      '한국어 세 줄: 확인된 관찰, 수정 한 가지, 같은 입력의 재시험. 아래 검사 결과를 기준으로 쓰세요.',
+      '확인된 이상은 이미지가 정상으로 보여도 유지하세요. 핀은 그대로 인용하고 읽기 어려운 값은 추정하지 마세요.',
+      '현재 회로 검사\n'+(inspect(execution).map(({title,text})=>title+' · '+text).join('\n')||'검사 범위에서 추가 이상 없음. 전체 정상으로 단정하지 마세요.'),
+      '현재 배선과 코드로 다시 실행한 시리얼 로그 · '+(log||'출력 없음'),
+      '현재 입력 · 거리 '+stimulus.distanceCm+' cm · 영상 시간차 '+stimulus.cameraAgeMs+' ms',
+      '첨부 파형은 캡처 당시의 화면입니다. 측정 핀이 다른 센서에 연결됐을 수 있습니다.',
       ui['bench-ai-request'].value.trim(),
     ].join('\n\n');
     const pins=Object.values(project.profile.pins).filter(pin=>pinMode(project,pin.id))
@@ -369,15 +392,19 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
   };
   ui['debug-ai'].onclick=()=>{
     setAIIntent('diagnose');
-    const {project,stimulus}=context();
-    const missing=project.modules?.length ? benchSensors(project,stimulus).connections.filter(link=>link.present&&!link.matches) : [];
-    if(missing.length) {
-      const link=missing[0];
-      ui['bench-ai-evidence'].textContent='회로 검사 · '+describe(link.id)+' '+(link.actual?'오배선':'미연결')+' · 설계 단자 '+describe(link.expected);
-    }
+    refreshEvidence();
     ui['bench-ai-request'].value='첨부한 계측·배선 증거와 현재 회로 로그를 비교해 원인과 복구 시험을 알려 주세요.';
     show('ai');
   };
+  function refreshEvidence() {
+    const observed=collect();
+    const findings=checks(observed);
+    const status=observed.logs?.at(-1);
+    const lines=findings.slice(0,3).map(({title,text})=>title+' · '+text);
+    if(stateNames[status])lines.push('현재 코드 출력 · '+stateNames[status]+' ('+status+')');
+    ui['bench-ai-evidence'].textContent=(findings.length?'확인된 이상 '+findings.length+'건':'검사 범위 내 추가 이상 없음')+
+      (lines.length?' — '+lines.join(' / '):'');
+  }
   function showAnswer() {
     answer.hidden=false;ui['bench-ai-label'].hidden=false;ui['bench-ai-apply'].hidden=aiIntent!=='code';
     ui['bench-ai-place'].hidden=aiIntent!=='code';
@@ -402,6 +429,99 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     if(typeof text!=='string'||!text.trim())throw Error('로컬 모델이 답변을 반환하지 않았습니다.');
     return text;
   }
+
+  function evidenceKey() {
+    const {project,stimulus}=context();
+    return JSON.stringify([project.profile.name,project.power,project.wires,project.modules,
+      project.parts.map(({id,kind,value,holes})=>[id,kind,value,holes]),stimulus,edit.value]);
+  }
+
+  function clearDiagnosis(message='현재 회로의 전압, 연결, 파형과 코드 출력을 확인합니다.') {
+    diagnosis=null;
+    ui['debug-auto-result'].hidden=true;
+    ui['debug-auto-ai-block'].hidden=true;
+    ui['debug-auto-status'].textContent=message;
+    ui['debug-start'].disabled=ui['field-debug'].disabled=false;
+  }
+
+  function invalidateDiagnosis() {
+    if(diagnosis&&evidenceKey()!==diagnosis.key)
+      clearDiagnosis('회로나 입력이 바뀌었습니다. 디버깅 시작을 눌러 다시 측정하세요.');
+  }
+
+  async function autoDiagnosis() {
+    show('debug',innerWidth<1000||ui['field-view'].hidden);
+    if(ui['debug-start'].disabled)return;
+    const status=ui['debug-auto-status'];
+    const run={key:evidenceKey()};
+    diagnosis=run;
+    ui['debug-start'].disabled=ui['field-debug'].disabled=true;
+    ui['debug-auto-ai-block'].hidden=true;
+    status.textContent='현재 회로를 측정하고 있습니다.';
+    let session;
+    try {
+      const {project,stimulus}=context();
+      const observed=collect();
+      const findings=checks(observed);
+      const measured=measureDiagnostics(project,benchSensors(project,stimulus),observed,describe);
+      const facts=measurementFacts(measured);
+      const brief=waveformBrief(measured);
+      const state=measured.logs.at(-1);
+      const list=ui['debug-auto-values'];
+      list.replaceChildren(...facts.map(value=>{
+        const item=document.createElement('li');item.textContent=value;return item;
+      }));
+      const label=stateNames[state]?'코드 출력 · '+stateNames[state]+' ('+state+')':'현재 코드 출력 확인';
+      ui['debug-auto-summary'].textContent=[label,brief].filter(Boolean).join(' / ');
+      const nextStep=measured.tx&&!measured.tx.matches&&measured.rxLabel?
+        'Pi TX를 '+measured.rxLabel+'에 연결하고 같은 거리와 영상 시간차에서 다시 측정하세요.':'';
+      ui['debug-auto-next'].textContent=nextStep;
+      ui['debug-auto-next'].hidden=!nextStep;
+      ui['debug-auto-log'].textContent=measured.logs.join('\n')||'출력 없음';
+      const canvas=ui['debug-auto-waveform'];
+      drawDiagnosticWaveforms(canvas,measured);
+      ui['debug-auto-result'].hidden=false;
+      const count=findings.length?'회로 이상 '+findings.length+'건 확인. ':'검사 범위 내 추가 이상 없음. ';
+      const local=ui['debug-provider'].value==='local';
+      const model=globalThis.LanguageModel;
+      const modalities={expectedInputs:[{type:'text'},{type:'image'}]};
+      if(!local&&(!model||await model.availability(modalities)!=='available')) {
+        if(diagnosis===run)status.textContent=count+'계측 결과를 확인하세요. 이 브라우저의 비전 모델은 사용할 수 없습니다.';
+        return;
+      }
+      if(diagnosis!==run)return;
+      status.textContent=count+'AI가 파형 이미지와 측정값을 비교하고 있습니다.';
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!blob)throw Error('파형 이미지를 만들 수 없습니다.');
+      const prompt=[
+        '이 가상 회로의 파형 이미지와 계측 수치를 비교하세요. 한국어 세 줄로 `관찰`, `가능한 원인`, `재시험`을 적으세요.',
+        '측정값과 진단 결과를 그대로 인용하세요. 아직 실행하지 않은 재시험 결과나 입력은 추측하지 마세요.',
+        '확인된 오배선이 있으면 현재 핀과 연결할 핀을 그대로 적고 해당 연결만 재시험하세요.',
+        '현재 입력: 거리 '+stimulus.distanceCm+' cm, 영상 시간차 '+stimulus.cameraAgeMs+' ms.',
+        '배선 검사:\n'+(findings.map(({title,text})=>title+' — '+text).join('\n')||'검사 범위 내 추가 이상 없음'),
+        '계측:\n'+facts.join('\n'),
+        '파형 자동 비교: '+(brief||'UART 비교 대상 없음'),
+        ...(nextStep?['회로 검사가 제안한 조치: '+nextStep]:[]),
+        '시리얼 출력: '+(measured.logs.join(' / ')||'없음'),
+      ].join('\n\n');
+      let response;
+      if(local)response=await localInference(prompt,blob,'diagnose');
+      else {
+        session=await model.create(modalities);
+        response=await session.prompt([{role:'user',content:[{type:'text',value:prompt},{type:'image',value:blob}]}]);
+      }
+      if(diagnosis!==run||evidenceKey()!==run.key)return;
+      ui['debug-auto-ai'].textContent=response;
+      ui['debug-auto-ai-block'].hidden=false;
+      status.textContent=count+'AI 해석을 받았습니다. 한 곳을 수정한 뒤 같은 입력으로 다시 측정하세요.';
+    } catch(error) {
+      if(diagnosis===run)status.textContent='자동 진단 상태 · '+error.message;
+    } finally {
+      session?.destroy();
+      if(diagnosis===run)ui['debug-start'].disabled=ui['field-debug'].disabled=false;
+    }
+  }
+  ui['debug-start'].onclick=ui['field-debug'].onclick=autoDiagnosis;
   ui['bench-ai-paste'].onclick=()=>{showAnswer();answer.focus();};
   ui['bench-ai-copy'].onclick=async()=>{
     try{await navigator.clipboard.writeText(makePrompt());ui['bench-ai-status'].textContent='핀·회로·코드를 포함한 프롬프트를 복사했습니다.';}
@@ -410,6 +530,10 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
   ui['bench-ai-run'].onclick=async()=>{
     const status=ui['bench-ai-status'],trigger=ui['bench-ai-run'];
     if(!ui['bench-ai-request'].value.trim()) {status.textContent='요청 내용을 입력하세요.';return;}
+    if(aiIntent==='diagnose') {
+      refreshEvidence();
+      answer.value='';answer.hidden=true;ui['bench-ai-label'].hidden=true;
+    }
     const local=ui['bench-ai-provider'].value==='local';
     const model=globalThis.LanguageModel;
     if(!local&&!model){status.textContent='이 브라우저에서 내장 AI를 사용할 수 없습니다. 예제, 로컬 모델 또는 프롬프트 복사를 사용할 수 있습니다.';return;}
@@ -433,9 +557,14 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
         response=await session.prompt(attached?[{role:'user',content:[{type:'text',value:prompt},{type:'image',value:attached}]}]:prompt);
       }
       if(origin!==context().project||intent!==aiIntent)return;
+      if(intent==='diagnose'&&(attached!==image||prompt!==makePrompt())) {
+        refreshEvidence();
+        status.textContent='진단 중 회로 또는 입력 조건이 바뀌었습니다. 다시 요청하세요.';
+        return;
+      }
       answer.value=response;
       showAnswer();
-      if(intent==='diagnose')status.textContent='AI 진단을 받았습니다. 연결을 한 곳씩 바꾸고 결과를 재검증하세요.';
+      if(intent==='diagnose')status.textContent='AI 제안입니다. 위의 회로 검사 결과에 따라 한 곳을 수정하고 같은 조건에서 재시험하세요.';
       else buildPreview();
     } catch(error) {
       status.textContent=(local?'로컬 모델 연결을 확인하세요. ':'')+error.message+' 프롬프트 복사를 이용할 수 있습니다.';
@@ -455,5 +584,5 @@ export function mountCircuitDock({ui,context,update,openPins,describe,focusPort,
     show('code');
     ui['sketch-status'].textContent='검사한 코드를 넣었습니다. 실행하면 회로에 적용됩니다.';
   };
-  return {show,open,cancel,insertPin,isRunning:()=>running};
+  return {show,open,cancel,insertPin,invalidateDiagnosis,isRunning:()=>running,lastState:()=>running?lastState:null};
 }
