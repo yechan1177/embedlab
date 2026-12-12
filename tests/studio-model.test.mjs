@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {executeProject,analyzeProject,applyCodeFix,DEFAULT_CODE,FAULT_EXAMPLES} from '../src/studio-model.mjs';
+import {EXPECTED_WIRES} from '../hardware-lab-model.mjs';
+const run=(code,extra={})=>executeProject({code,...extra});
+test('사용자 코드가 거리 입력에 따라 실제 모델 출력을 결정한다',()=>{
+ const normal=run(DEFAULT_CODE),danger=run(DEFAULT_CODE,{stimulus:{distanceCm:72,soundLevel:.22,temperatureC:26,cameraAgeMs:200}});
+ assert.equal(normal.completed,true);assert.equal(normal.outputs.led,'green');assert.equal(danger.outputs.led,'red');assert.equal(danger.outputs.buzzer,'continuous');
+ assert.ok(danger.logs.some(l=>l.includes('72')));assert.ok(danger.trace.some(f=>f.variables.distance===72));
+});
+test('문법 오류 위치와 안전한 단일 삽입 제안을 재검사한다',()=>{const a=analyzeProject({code:FAULT_EXAMPLES.syntax.code});const d=a.diagnostics.find(d=>d.code==='CODE_SYNTAX');assert.equal(d.line,5);assert.ok(d.fix);assert.equal(run(applyCodeFix(FAULT_EXAMPLES.syntax.code,d.fix)).completed,true);});
+for(const key of ['address','pin'])test(`${key} 계약 오류를 코드 수정으로 복구한다`,()=>{const code=FAULT_EXAMPLES[key].code;const a=run(code);const d=a.diagnostics.find(d=>d.fix?.kind==='code');assert.ok(d);assert.equal(run(applyCodeFix(code,d.fix)).completed,true);});
+test('잘못된 결선은 해당 포트와 센서 읽기 위치에서 중단한다',()=>{const a=run(DEFAULT_CODE,{wires:{...EXPECTED_WIRES,'tof.SCL':'PA3'}});assert.ok(a.diagnostics.some(d=>d.port==='tof.SCL'&&d.fix?.kind==='wire'));assert.ok(a.diagnostics.some(d=>d.code==='RUNTIME_SENSOR'&&d.line===5));assert.equal(a.outputs.led,'off');});
+test('큐 포화 수정 제안은 실제 재실행으로 확인한다',()=>{const code=FAULT_EXAMPLES.queue.code;const a=run(code),d=a.diagnostics.find(d=>d.code==='RTOS_QUEUE_FULL');assert.equal(d.line,3);assert.equal(run(applyCodeFix(code,d.fix)).completed,true);});
+test('존재하지 않는 큐와 빈 큐를 구분한다',()=>{assert.ok(run('rtos.send("q", 1);').diagnostics.some(d=>d.code==='RTOS_QUEUE_MISSING'));assert.ok(run('rtos.queue("q",1);io.print(rtos.receive("q"));').diagnostics.some(d=>d.code==='RTOS_QUEUE_EMPTY'));});
+test('설계 실행비용이 주기를 초과하면 RTOS 마감 오류',()=>{assert.ok(run(FAULT_EXAMPLES.overload.code).diagnostics.some(d=>d.code==='RTOS_DEADLINE'));});
+test('뮤텍스 중복 획득을 검출하고 수정 뒤 진행한다',()=>{const code=FAULT_EXAMPLES.mutex.code;const d=run(code).diagnostics.find(d=>d.code==='RTOS_DEADLOCK');assert.equal(d.line,2);assert.equal(run(applyCodeFix(code,d.fix)).completed,true);});
+test('무한 반복은 연산 예산으로 중단한다',()=>{const a=run(FAULT_EXAMPLES.loop.code);assert.ok(a.diagnostics.some(d=>d.code==='RUNTIME_LIMIT'));assert.ok(a.trace.length<1200);});
+test('외부 API와 동적 코드 실행은 허용하지 않는다',()=>{for(const code of ['fetch("https://example.com");','eval("io.led(\"red\")");','new Function("return 1")();','hw["distance"]("I2C1",41);'])assert.equal(run(code).completed,false);});
+test('상수 변경과 0 나눗셈은 실행 오류로 보고한다',()=>{assert.ok(run('const a=1;a=2;').diagnostics.some(d=>d.code==='RUNTIME_CONST'));assert.ok(run('let a=3/0;').diagnostics.some(d=>d.code==='RUNTIME_ZERO'));});
+test('문장별 기록은 이후 출력 변경과 독립적이다',()=>{const a=run('let a=1;io.led("red");a=2;io.led("green");');assert.equal(a.trace[0].variables.a,1);assert.equal(a.trace[1].outputs.led,'red');assert.equal(a.trace.at(-1).variables.a,2);assert.equal(a.trace.at(-1).outputs.led,'green');});
+test('Blockly 블록 ID가 실행 줄과 연결된다',()=>{const a=run("// block:'demo-block'\nio.led(\"red\");");assert.equal(a.trace[0].blockId,'demo-block');});
+test('과도한 코드와 문자열은 제한 안에서 중단된다',()=>{assert.ok(run(' '.repeat(50001)).diagnostics.some(d=>d.code==='CODE_SIZE'));assert.ok(run('let s="xx";while(true){s=s+s;}').diagnostics.some(d=>d.code==='RUNTIME_VALUE_LIMIT'));assert.ok(run('let a=1;a/=0;').diagnostics.some(d=>d.code==='RUNTIME_ZERO'));});

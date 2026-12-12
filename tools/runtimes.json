@@ -1,0 +1,12 @@
+{
+  "release": "20261211",
+  "python": "3.13.18",
+  "targets": {
+    "windows-x64": ["x86_64-pc-windows-msvc", "4a00e4412e88a7fd2ca85331432f975f1da007e125b304a36c5b21a7a443bdfc"],
+    "windows-arm64": ["aarch64-pc-windows-msvc", "295913e708bd79460e8fc7ff0dee643c74d6ff08f422845de06e8d943ac1ee84"],
+    "macos-arm64": ["aarch64-apple-darwin", "20f92cc152f5aa46ea47acace237833feb7c1b2a538e7845cca186aa69f99041"],
+    "macos-x64": ["x86_64-apple-darwin", "55b6910ea46be6277d7076bae8a837f941907af146cba5327076a6d3e22d63ae"],
+    "linux-x64": ["x86_64-unknown-linux-gnu", "611aa9224aa2888f72cb561e68938a16fd6fdfef92a2bbdaee439adf54b61dca"],
+    "linux-arm64": ["aarch64-unknown-linux-gnu", "6e0b9d535850b27141d953ebeec44a92e6bef5fe4e72987b14527e4942b1e6f9"]
+  }
+}

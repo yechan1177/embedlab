@@ -1,0 +1,5 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeWokwiProject,DEFAULT_WOKWI_PROJECT} from '../firmware-embed.mjs';
+test('공식 STM32 프로젝트와 템플릿 URL을 정규화한다',()=>{assert.equal(normalizeWokwiProject(DEFAULT_WOKWI_PROJECT),DEFAULT_WOKWI_PROJECT);assert.equal(normalizeWokwiProject(DEFAULT_WOKWI_PROJECT+'/?foo=1#run'),DEFAULT_WOKWI_PROJECT);assert.equal(normalizeWokwiProject('https://wokwi.com/projects/new/st-nucleo-c031c6'),'https://wokwi.com/projects/new/st-nucleo-c031c6');});
+test('다른 출처·프로토콜·자격 증명·임의 경로를 iframe에 넣지 않는다',()=>{for(const url of ['javascript:alert(1)','http://wokwi.com/projects/365421666018061313','https://wokwi.com.evil.test/projects/365421666018061313','https://wokwi.com@evil.test/projects/365421666018061313','https://x:y@wokwi.com/projects/365421666018061313','https://wokwi.com:444/projects/365421666018061313','https://wokwi.com/login','https://wokwi.com/projects/new/unknown','https://wokwi.com/projects/%31%32%33','not a URL'])assert.throws(()=>normalizeWokwiProject(url));});
